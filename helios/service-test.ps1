@@ -35,7 +35,8 @@ $before = Get-Fingerprint
 
 $folder = "$env:ProgramFiles\Helios\Core"
 New-Item -ItemType Directory $folder | Out-Null
-Copy-Item "$Core\*" $folder -Recurse
+# The earlier tests leave a config folder behind. A fresh setup has none.
+Copy-Item "$Core\*" $folder -Recurse -Exclude config
 New-Item -ItemType Directory "$folder\config" | Out-Null
 Copy-Item "$folder\helios.conf" "$folder\config\sunshine.conf"
 New-Service HeliosCore -BinaryPathName "`"$folder\tools\HeliosCoreService.exe`"" -DisplayName 'Helios Core' -StartupType Manual | Out-Null
