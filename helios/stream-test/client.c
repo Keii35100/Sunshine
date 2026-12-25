@@ -168,19 +168,26 @@ static void log_line(const char *format, ...) {
   va_end(arguments);
 }
 
+/// When each step of the input is sent, in seconds. The controller comes last and gets time,
+/// because the engine can need more than 5 seconds to create it and handles no other input meanwhile.
+static const int input_seconds[] = {3, 4, 5, 6, 8, 20, 22};
+enum { INPUT_STEPS = sizeof(input_seconds) / sizeof(input_seconds[0]) };
+static double sent_at[INPUT_STEPS];
+
 /// Sends input that run.py looks for on the PC. Returns how many events the library did not accept.
 static int send_input(int step) {
+  sent_at[step] = (double) av_gettime() / 1e6;
   switch (step) {
     case 0:
-      return !!LiSendControllerArrivalEvent(0, 1, LI_CTYPE_XBOX, 0xFFFF, LI_CCAP_ANALOG_TRIGGERS);
-    case 1:
       return !!LiSendMousePositionEvent(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT);
-    case 2:
+    case 1:
       return !!LiSendMouseMoveEvent(100, 50);
-    case 3:
+    case 2:
       return !!LiSendKeyboardEvent((short) 0x8087, KEY_ACTION_DOWN, 0);  // F24: no program reacts to it.
-    case 4:
+    case 3:
       return !!LiSendKeyboardEvent((short) 0x8087, KEY_ACTION_UP, 0);
+    case 4:
+      return !!LiSendControllerArrivalEvent(0, 1, LI_CTYPE_XBOX, 0xFFFF, LI_CCAP_ANALOG_TRIGGERS);
     case 5:
       return !!LiSendMultiControllerEvent(0, 1, A_FLAG, 0, 255, 20000, -20000, 0, 0);
     case 6:
@@ -257,8 +264,7 @@ int main(int argc, char **argv) {
   if (result == 0) {
     while (!atomic_load(&terminated) && av_gettime_relative() - connected < seconds * INT64_C(1000000)) {
       av_usleep(100000);
-      // One step each second, from the fifth second on.
-      if (input_step < 7 && av_gettime_relative() - connected > (5 + input_step) * INT64_C(1000000)) {
+      if (input_step < INPUT_STEPS && av_gettime_relative() - connected > input_seconds[input_step] * INT64_C(1000000)) {
         input_refused += send_input(input_step++);
       }
     }
@@ -291,6 +297,8 @@ int main(int argc, char **argv) {
          "\"decode_failures\": %d, \"seconds\": %.2f, \"loudest\": %d}, ",
          audio_packets.packetCountAudio, audio_packets.packetCountFecRecovered, audio.received, audio.decoded, audio.decode_failures,
          (double) audio.samples / 48000, audio.peak);
-  printf("\"input\": {\"events_sent\": %d, \"events_refused\": %d}}\n", input_step, input_refused);
+  printf("\"input\": {\"events_sent\": %d, \"events_refused\": %d, \"sent_at\": {\"key pressed\": %.4f, "
+         "\"controller appears\": %.4f, \"controller button\": %.4f}}}\n",
+         input_step, input_refused, sent_at[2], sent_at[4], sent_at[5]);
   return 0;
 }

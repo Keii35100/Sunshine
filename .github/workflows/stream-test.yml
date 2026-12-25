@@ -76,7 +76,7 @@ jobs:
   stream:
     name: Stream from ${{ matrix.engine }}
     needs: client
-    runs-on: windows-2022
+    runs-on: windows-2025  # The controller driver refuses the older Windows Server.
     timeout-minutes: 30
     permissions:
       actions: read
@@ -131,7 +131,7 @@ jobs:
           $file = Get-Item ViGEmBus_1.22.0_x64_x86_arm64.exe
           if ((Get-FileHash $file).Hash -ne '89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A') { throw 'Not the expected driver' }
           $setup = Start-Process $file.FullName /exenoui, /qn, /norestart -Wait -PassThru
-          Write-Host "Installer finished with code $($setup.ExitCode)"
+          if ($setup.ExitCode -notin 0, 3010) { throw "The installer finished with code $($setup.ExitCode)" }
           Get-CimInstance Win32_SystemDriver -Filter "Name='ViGEmBus'" | Format-List Name, State
 
       - name: The old video check, for comparison

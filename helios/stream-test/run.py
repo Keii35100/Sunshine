@@ -39,6 +39,7 @@ class Watcher(threading.Thread):
         super().__init__(daemon=True)
         self.xinput = ctypes.windll.LoadLibrary("xinput1_4.dll")
         self.cursor, self.key_down, self.key_up_again, self.pads = [], False, False, []
+        self.seen_at = {}
         self.stop = threading.Event()
 
     def run(self):
@@ -46,14 +47,27 @@ class Watcher(threading.Thread):
         while not self.stop.wait(0.005):
             if user32.GetCursorPos(point) and (not self.cursor or self.cursor[-1] != tuple(point)):
                 self.cursor.append(tuple(point))
+                self.note(f"mouse {len(self.cursor)}")
             down = bool(user32.GetAsyncKeyState(0x87) & 0x8000)
             self.key_up_again |= self.key_down and not down
             self.key_down |= down
+            if down:
+                self.note("key pressed")
             for index in range(4):
                 if self.xinput.XInputGetState(index, ctypes.byref(pad)) == 0:
                     state = (pad.buttons, pad.right_trigger, pad.left_x, pad.left_y)
                     if not self.pads or self.pads[-1] != state:
                         self.pads.append(state)
+                        self.note("controller appears")
+                        if state[0]:
+                            self.note("controller button")
+
+    def note(self, what):
+        self.seen_at.setdefault(what, time.time())
+
+    def delays(self, sent_at):
+        """Milliseconds between sending an event and seeing it in Windows. The look every 5 ms or so limits how exact this is."""
+        return {what: round((self.seen_at[what] - sent) * 1000, 1) for what, sent in sent_at.items() if sent and what in self.seen_at}
 
     def result(self, screen):
         self.stop.set()
@@ -62,7 +76,6 @@ class Watcher(threading.Thread):
         reached = next((i for i, p in enumerate(self.cursor) if all(abs(a - b) <= 3 for a, b in zip(p, middle))), None)
         pressed = next((i for i, (buttons, trigger, x, y) in enumerate(self.pads)
                         if buttons == 0x1000 and trigger == 255 and abs(x - 20000) < 300 and abs(y + 20000) < 300), None)
-        print("Seen by Windows: cursor", self.cursor[:12], "controller", self.pads[:12], flush=True)
         return {
             "mouse goes to a place": reached is not None,
             "mouse moves by a distance": reached is not None and any(x > middle[0] + 20 and y > middle[1] + 10 for x, y in self.cursor[reached:]),
@@ -87,7 +100,7 @@ def colour_at(data, screen, x, y):
 
 def look_at(raw, screen, png):
     """Compares one decoded picture per second with what the screen showed."""
-    pictures = [raw[i:i + PICTURE] for i in range(0, len(raw) - PICTURE + 1, PICTURE)]
+    pictures = [raw[i:i + PICTURE] for i in range(0, len(raw) - PICTURE + 1, PICTURE)][1:]  # The engine always starts with an empty picture.
     right_colours, counts = 0, []
     half = pattern.CORNER / 2
     for data in pictures:
@@ -137,6 +150,7 @@ def stream_once(engine, device, app, client, seconds, screen, has_sound, name, o
     result = json.loads(done.stdout)
     result["pictures"] = look_at(raw.read_bytes(), screen, out / f"{name}.png")
     result["input"]["seen_by_windows"] = given_input
+    result["input"]["delay_ms"] = watcher.delays(result["input"].pop("sent_at"))
     log = engine.log_lines()[before:]
     result["engine_log"] = {"failed_sends": sum("WSASendMsg" in line for line in log),
                             "errors": [line for line in log if "Error:" in line or "Fatal:" in line][:20],
@@ -148,6 +162,7 @@ def stream_once(engine, device, app, client, seconds, screen, has_sound, name, o
         "The engine kept the stream open": not connection["ended_by_engine"],
         f"Video ran for {seconds} seconds": video["seconds"] >= seconds - 1.5,  # The first picture needs a moment.
         "At least 20 frames per second": video["frames_per_second"] >= 20,
+        "Frames are spread over several packets, as in a game": video["packets_received"] >= 2 * video["frames_received"],
         "Every received frame was decoded": 0 < video["frames_received"] == video["frames_decoded"],
         "No decode failures": video["decode_failures"] == 0 and video["frames_wrong_size"] == 0,
         "No frames were lost": video["frames_lost"] == 0,
@@ -178,7 +193,7 @@ def main(folder, settings, client, out, runs="3", seconds="32"):
         winsound.PlaySound(str(base.work / "tone.wav"), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP)
     results = []
     try:
-        with Engine(folder, settings, "min_log_level=debug") as engine:
+        with Engine(folder, settings) as engine:
             device = base.Device("Stream-Test")
             device.pair()
             app = engine.desktop(device)

@@ -1,8 +1,10 @@
 """Fills the screen with a picture that run.py can recognise in the decoded video.
 
 Four coloured corners show that the picture is complete and the right way up. Eight cells count half seconds in binary,
-so an old or frozen picture is noticed. A moving bar makes sure that every frame is different.
+so an old or frozen picture is noticed. A jumping field of noise makes every frame different and as large as in a game.
 """
+import ctypes
+import random
 import time
 import tkinter
 
@@ -27,17 +29,20 @@ def main():
     step = width * CELLS_WIDTH / CELLS
     cells = [canvas.create_rectangle(width * CELLS_LEFT + i * step, height * CELLS_TOP, width * CELLS_LEFT + (i + 1) * step, height * CELLS_BOTTOM, width=0)
              for i in range(CELLS)]
-    bar = canvas.create_rectangle(0, height * 0.6, width * 0.05, height * 0.7, fill="#ffcc00", width=0)
+    grains = tkinter.PhotoImage(width=width // 4, height=height // 12)
+    grains.put(" ".join("{" + " ".join(f"#{random.getrandbits(24):06x}" for _ in range(width // 4)) + "}" for _ in range(height // 12)))
+    noise = grains.zoom(2)  # Half as wide as the screen.
+    field = canvas.create_image(0, 0, image=noise, anchor="nw")
 
     def draw():
         now = time.monotonic()
         count = int(now * 2)
         for i, cell in enumerate(cells):
             canvas.itemconfigure(cell, fill="#ffffff" if count >> i & 1 else "#000000")
-        left = now * 0.4 % 1 * width * 0.95
-        canvas.coords(bar, left, height * 0.6, left + width * 0.05, height * 0.7)
-        window.after(10, draw)
+        canvas.coords(field, width * (0.22 + random.random() * 0.05), height * (0.76 + random.random() * 0.05))
+        window.after(5, draw)
 
+    ctypes.windll.winmm.timeBeginPeriod(1)  # Without this, Windows draws only about 32 times per second.
     draw()
     window.mainloop()
 
