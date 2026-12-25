@@ -17,6 +17,7 @@ import wave
 import winsound
 from pathlib import Path
 
+import hid
 from PIL import Image
 
 import pattern
@@ -38,16 +39,18 @@ class Watcher(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.xinput = ctypes.windll.LoadLibrary("xinput1_4.dll")
-        self.cursor, self.key_down, self.key_up_again, self.pads = [], False, False, []
+        self.cursor, self.key_down, self.key_up_again = [], False, False
+        self.xbox, self.playstation = [], []  # Every state the two controllers were in.
         self.seen_at = {}
         self.stop = threading.Event()
+        self.hid_reader = threading.Thread(target=self.read_playstation, daemon=True)
 
     def run(self):
+        self.hid_reader.start()
         point, pad = (ctypes.c_long * 2)(), Gamepad()
-        while not self.stop.wait(0.005):
+        while not self.stop.wait(0.002):
             if user32.GetCursorPos(point) and (not self.cursor or self.cursor[-1] != tuple(point)):
                 self.cursor.append(tuple(point))
-                self.note(f"mouse {len(self.cursor)}")
             down = bool(user32.GetAsyncKeyState(0x87) & 0x8000)
             self.key_up_again |= self.key_down and not down
             self.key_down |= down
@@ -55,35 +58,60 @@ class Watcher(threading.Thread):
                 self.note("key pressed")
             for index in range(4):
                 if self.xinput.XInputGetState(index, ctypes.byref(pad)) == 0:
-                    state = (pad.buttons, pad.right_trigger, pad.left_x, pad.left_y)
-                    if not self.pads or self.pads[-1] != state:
-                        self.pads.append(state)
-                        self.note("controller appears")
-                        if state[0]:
-                            self.note("controller button")
+                    self.xbox.append((bool(pad.buttons & 0x1000), pad.right_trigger, pad.left_x, pad.left_y))
+
+    def read_playstation(self):
+        while not self.stop.wait(0.1):
+            found = [d for d in hid.enumerate(0x054C) if d["product_id"] in (0x05C4, 0x09CC)]
+            if found:
+                self.note("controller appears")
+                break
+        else:
+            return
+        device = hid.device()
+        device.open_path(found[0]["path"])
+        while not self.stop.is_set():
+            data = device.read(64, 100)
+            if data:
+                self.playstation.append((bool(data[5] & 0x20), data[9], (data[1] - 128) * 256, (127 - data[2]) * 256))
+                if data[5] & 0x20:
+                    self.note("controller button")
+        device.close()
 
     def note(self, what):
         self.seen_at.setdefault(what, time.time())
 
     def delays(self, sent_at):
-        """Milliseconds between sending an event and seeing it in Windows. The look every 5 ms or so limits how exact this is."""
+        """Milliseconds between sending an event and seeing it in Windows. The look every few ms limits how exact this is."""
         return {what: round((self.seen_at[what] - sent) * 1000, 1) for what, sent in sent_at.items() if sent and what in self.seen_at}
 
     def result(self, screen):
         self.stop.set()
         self.join()
+        self.hid_reader.join()
         middle = (screen[0] // 2, screen[1] // 2)
         reached = next((i for i, p in enumerate(self.cursor) if all(abs(a - b) <= 3 for a, b in zip(p, middle))), None)
-        pressed = next((i for i, (buttons, trigger, x, y) in enumerate(self.pads)
-                        if buttons == 0x1000 and trigger == 255 and abs(x - 20000) < 300 and abs(y + 20000) < 300), None)
+
+        def used(states):
+            """The pressed state of client.c, followed by everything released."""
+            pressed = next((i for i, (button, trigger, x, y) in enumerate(states)
+                            if button and trigger == 255 and abs(x - 20000) < 600 and abs(y + 20000) < 600), None)
+            return pressed is not None and any(not button and not trigger and abs(x) < 600 and abs(y) < 600 for button, trigger, x, y in states[pressed:])
+
         return {
             "mouse goes to a place": reached is not None,
             "mouse moves by a distance": reached is not None and any(x > middle[0] + 20 and y > middle[1] + 10 for x, y in self.cursor[reached:]),
             "key is pressed and released": self.key_down and self.key_up_again,
-            "controller appears": bool(self.pads),
-            "controller buttons, trigger and stick arrive": pressed is not None,
-            "controller is released": pressed is not None and (0, 0, 0, 0) in self.pads[pressed:],
-        }
+            "PlayStation controller's button, trigger and stick arrive": used(self.playstation),
+        }, used(self.xbox)
+
+
+def xbox_device():
+    """What Windows says about the virtual Xbox controller: its status and problem code. None if there is no such device."""
+    command = ("Get-PnpDevice -PresentOnly | Where-Object InstanceId -like 'USB\\VID_045E&PID_028E*' | "
+               "Select-Object FriendlyName, @{n='Status';e={\"$($_.Status)\"}}, @{n='Problem';e={\"$($_.Problem)\"}} | ConvertTo-Json -Compress")
+    text = subprocess.run(["pwsh", "-NoProfile", "-Command", command], capture_output=True, text=True).stdout.strip()
+    return json.loads(text) if text else None
 
 
 def colour_at(data, screen, x, y):
@@ -140,16 +168,22 @@ def stream_once(engine, device, app, client, seconds, screen, has_sound, name, o
     command = [client, base.HOST, info.findtext("appversion"), info.findtext("GfeVersion"), info.findtext("ServerCodecModeSupport"),
                answer.findtext("sessionUrl0"), device.rikey, "1", str(seconds), str(raw)]
     with open(out / f"{name}-client.log", "w") as log:
-        done = subprocess.run(command, stdout=subprocess.PIPE, stderr=log, timeout=seconds + 90)
-    given_input = watcher.result(screen)
+        running = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log, text=True)
+        time.sleep(20)  # By now the engine has created both controllers.
+        xbox = xbox_device()
+        printed, _ = running.communicate(timeout=seconds + 90)
+    given_input, xbox_used = watcher.result(screen)
     device.ask("/cancel")
     time.sleep(3)
-    if done.returncode != 0:
-        return {"passed": False, "faults": [f"The client stopped with code {done.returncode}"]}
+    if running.returncode != 0:
+        return {"passed": False, "faults": [f"The client stopped with code {running.returncode}"]}
 
-    result = json.loads(done.stdout)
+    result = json.loads(printed)
     result["pictures"] = look_at(raw.read_bytes(), screen, out / f"{name}.png")
     result["input"]["seen_by_windows"] = given_input
+    xbox_driver = bool(xbox) and xbox["Status"] == "OK"
+    result["input"]["xbox_controller"] = {
+        "device": xbox, "buttons": ("arrived" if xbox_used else "did not arrive") if xbox_driver else "NOT TESTED: this Windows has no Xbox controller driver"}
     result["input"]["delay_ms"] = watcher.delays(result["input"].pop("sent_at"))
     log = engine.log_lines()[before:]
     result["engine_log"] = {"failed_sends": sum("WSASendMsg" in line for line in log),
@@ -169,9 +203,12 @@ def stream_once(engine, device, app, client, seconds, screen, has_sound, name, o
         "The picture is the PC's screen": pictures["checked"] > 0 and pictures["right_colours"] == pictures["checked"],
         "The picture is current": bool(steps) and all(1 <= step <= 4 for step in steps) and abs(sum(steps) - 2 * len(steps)) <= 2,
         "The engine had no failed sends": result["engine_log"]["failed_sends"] == 0,
-        "All input was accepted": result["input"]["events_sent"] == 7 and result["input"]["events_refused"] == 0,
+        "All input was accepted": result["input"]["events_sent"] == 10 and result["input"]["events_refused"] == 0,
         **{f"Input: {what}": ok for what, ok in given_input.items()},
+        "Input: Windows gets an Xbox controller": bool(xbox),
     }
+    if xbox_driver:
+        checks["Input: Xbox controller's button, trigger and stick arrive"] = xbox_used
     if has_sound:
         checks["Sound arrives, decodes and is not silent"] = audio["blocks_decoded"] > 0 and audio["decode_failures"] == 0 and audio["loudest"] > 1000
     audio["status"] = "tested" if has_sound else "NOT TESTED: this machine has no sound device"
@@ -186,6 +223,7 @@ def main(folder, settings, client, out, runs="3", seconds="32"):
     out.mkdir(parents=True, exist_ok=True)
     client, seconds = str(Path(client).resolve()), int(seconds)
     screen = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+    refresh_rate = ctypes.windll.gdi32.GetDeviceCaps(user32.GetDC(None), 116)
     has_sound = ctypes.windll.winmm.waveOutGetNumDevs() > 0
     show = subprocess.Popen([sys.executable, str(Path(__file__).with_name("pattern.py"))])
     if has_sound:
@@ -201,13 +239,13 @@ def main(folder, settings, client, out, runs="3", seconds="32"):
                 result = stream_once(engine, device, app, client, seconds, screen, has_sound, f"run-{number}", out)
                 results.append(result)
                 print(f"--- run {number} ---", json.dumps(result, indent=2), sep="\n", flush=True)
-            report = {"engine": engine.version(), "screen": screen, "sound_device": has_sound, "engine_still_running": engine.running(),
+            report = {"engine": engine.version(), "screen": screen, "screen_refresh_rate": refresh_rate, "sound_device": has_sound, "engine_still_running": engine.running(),
                       "runs_passed": sum(r["passed"] for r in results), "runs": results}
             (out / "engine.log").write_text("\n".join(engine.log_lines()), encoding="utf-8")
     finally:
         show.kill()
     (out / "results.json").write_text(json.dumps(report, indent=2))
-    print(json.dumps(report["engine"], indent=2))
+    print(json.dumps({name: value for name, value in report.items() if name != "runs"}, indent=2))
     for number, result in enumerate(results, 1):
         print(f"{'PASS' if result['passed'] else 'FAIL'}  run {number}  {'; '.join(result['faults'])}")
     if report["runs_passed"] != int(runs) or not report["engine_still_running"]:

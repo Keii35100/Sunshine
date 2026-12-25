@@ -137,7 +137,7 @@ jobs:
       - name: The old video check, for comparison
         shell: pwsh
         run: |
-          python -m pip install --quiet cryptography pillow
+          python -m pip install --quiet cryptography hidapi pillow
           New-Item -ItemType Directory results | Out-Null
           python helios/stream-test/old-check.py $env:ENGINE helios/helios.conf results/old-check.json
 

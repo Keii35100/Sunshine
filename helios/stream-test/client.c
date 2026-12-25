@@ -168,13 +168,15 @@ static void log_line(const char *format, ...) {
   va_end(arguments);
 }
 
-/// When each step of the input is sent, in seconds. The controller comes last and gets time,
-/// because the engine can need more than 5 seconds to create it and handles no other input meanwhile.
-static const int input_seconds[] = {3, 4, 5, 6, 8, 20, 22};
+/// When each step of the input is sent, in seconds. The controllers come last and get time,
+/// because the engine can need more than 5 seconds to create each one and handles no other input meanwhile.
+static const double input_seconds[] = {3, 4, 5, 6, 8, 8.5, 22, 22, 25, 25};
 enum { INPUT_STEPS = sizeof(input_seconds) / sizeof(input_seconds[0]) };
 static double sent_at[INPUT_STEPS];
 
 /// Sends input that run.py looks for on the PC. Returns how many events the library did not accept.
+/// Controller 0 is a PlayStation one, which any Windows can read. Controller 1 is an Xbox one, as with a Switch,
+/// but not every Windows Server has the driver that games read it with.
 static int send_input(int step) {
   sent_at[step] = (double) av_gettime() / 1e6;
   switch (step) {
@@ -187,11 +189,15 @@ static int send_input(int step) {
     case 3:
       return !!LiSendKeyboardEvent((short) 0x8087, KEY_ACTION_UP, 0);
     case 4:
-      return !!LiSendControllerArrivalEvent(0, 1, LI_CTYPE_XBOX, 0xFFFF, LI_CCAP_ANALOG_TRIGGERS);
+      return !!LiSendControllerArrivalEvent(0, 1, LI_CTYPE_PS, 0xFFFF, LI_CCAP_ANALOG_TRIGGERS);
     case 5:
-      return !!LiSendMultiControllerEvent(0, 1, A_FLAG, 0, 255, 20000, -20000, 0, 0);
+      return !!LiSendControllerArrivalEvent(1, 3, LI_CTYPE_XBOX, 0xFFFF, LI_CCAP_ANALOG_TRIGGERS);
     case 6:
-      return !!LiSendMultiControllerEvent(0, 1, 0, 0, 0, 0, 0, 0, 0);
+    case 7:
+      return !!LiSendMultiControllerEvent((short) (step - 6), 3, A_FLAG, 0, 255, 20000, -20000, 0, 0);
+    case 8:
+    case 9:
+      return !!LiSendMultiControllerEvent((short) (step - 8), 3, 0, 0, 0, 0, 0, 0, 0);
     default:
       return 0;
   }
@@ -264,7 +270,7 @@ int main(int argc, char **argv) {
   if (result == 0) {
     while (!atomic_load(&terminated) && av_gettime_relative() - connected < seconds * INT64_C(1000000)) {
       av_usleep(100000);
-      if (input_step < INPUT_STEPS && av_gettime_relative() - connected > input_seconds[input_step] * INT64_C(1000000)) {
+      if (input_step < INPUT_STEPS && av_gettime_relative() - connected > (int64_t) (input_seconds[input_step] * 1e6)) {
         input_refused += send_input(input_step++);
       }
     }
@@ -299,6 +305,6 @@ int main(int argc, char **argv) {
          (double) audio.samples / 48000, audio.peak);
   printf("\"input\": {\"events_sent\": %d, \"events_refused\": %d, \"sent_at\": {\"key pressed\": %.4f, "
          "\"controller appears\": %.4f, \"controller button\": %.4f}}}\n",
-         input_step, input_refused, sent_at[2], sent_at[4], sent_at[5]);
+         input_step, input_refused, sent_at[2], sent_at[4], sent_at[6]);
   return 0;
 }
