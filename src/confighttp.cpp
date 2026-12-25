@@ -49,6 +49,7 @@
 #include "nvhttp.h"
 #include "platform/common.h"
 #include "process.h"
+#include "product_names.h"
 #include "rtsp.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -2390,7 +2391,7 @@ namespace confighttp {
     server.resource["^/assets\\/.+$"]["GET"] = getAsset;
 #endif
 
-    server.config.reuse_address = true;
+    server.config.reuse_address = PRODUCT_REUSE_ADDRESS;
     server.config.address = net::get_bind_address(address_family);
     server.config.port = port_https;
 

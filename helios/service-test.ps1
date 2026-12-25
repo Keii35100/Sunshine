@@ -14,10 +14,10 @@ function Test-Answers([int] $seconds) {
     } while ((Get-Date) -lt $end)
     $false
 }
-# Which program holds the port that Moonlight clients use.
+# Which programs hold the port that Moonlight clients use. More than one is a fault.
 function Get-Owner {
-    $connection = Get-NetTCPConnection -LocalPort 47989 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($connection) { (Get-Process -Id $connection.OwningProcess).ProcessName }
+    $ids = (Get-NetTCPConnection -LocalPort 47989 -State Listen -ErrorAction SilentlyContinue).OwningProcess | Sort-Object -Unique
+    ($ids | ForEach-Object { (Get-Process -Id $_).ProcessName }) -join ' and '
 }
 function Stop-AndWait([string] $name) {
     Stop-Service $name
@@ -58,6 +58,13 @@ Check 'Official Sunshine still works afterwards' ((Test-Answers 90) -and (Get-Ow
 Start-Service HeliosCore
 Start-Sleep 20
 Check 'If both are started, the one already running keeps the port' ((Test-Answers 10) -and (Get-Owner) -eq 'sunshine')
+Stop-AndWait HeliosCore
+Stop-AndWait SunshineService
+Start-Service HeliosCore
+Check 'Helios Core starts again after that' ((Test-Answers 90) -and (Get-Owner) -eq 'HeliosCore')
+Start-Service SunshineService
+Start-Sleep 20
+Check 'It also keeps the port when Sunshine is started second' ((Test-Answers 10) -and (Get-Owner) -eq 'HeliosCore')
 
 Get-Content "$env:windir\Temp\helioscore.log" -Tail 25 -ErrorAction SilentlyContinue
 if ($failures) { throw "$($failures.Count) check(s) failed: $($failures -join '; ')" }

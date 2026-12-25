@@ -33,6 +33,7 @@
 #include "nvhttp.h"
 #include "platform/common.h"
 #include "process.h"
+#include "product_names.h"
 #include "rtsp.h"
 #include "system_tray.h"
 #include "utility.h"
@@ -1747,7 +1748,7 @@ namespace nvhttp {
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
 
-    https_server.config.reuse_address = true;
+    https_server.config.reuse_address = PRODUCT_REUSE_ADDRESS;
     https_server.config.address = net::get_bind_address(address_family);
     https_server.config.port = port_https;
 
@@ -1757,7 +1758,7 @@ namespace nvhttp {
       pair<SimpleWeb::HTTP>(resp, req);
     };
 
-    http_server.config.reuse_address = true;
+    http_server.config.reuse_address = PRODUCT_REUSE_ADDRESS;
     http_server.config.address = net::get_bind_address(address_family);
     http_server.config.port = port_http;
 

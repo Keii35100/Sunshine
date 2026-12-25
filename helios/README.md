@@ -13,6 +13,7 @@ The exceptions are two build options. A plain build leaves them alone and is sti
   It also makes Helios Core serve one device at a time (`src/nvhttp.cpp`, `src/rtsp.cpp`, `src/rtsp.h`).
   While a device is connected, a second paired device can't join, start or stop anything and gets a
   message that says why. The same device can always reconnect.
+  It also refuses to start on ports that another program uses (`src/confighttp.cpp` too).
 
 There is no installer here. Helios carries the finished folder, sets it up and runs it.
 Helios Core and Sunshine can be installed on the same PC, but they use the same network ports,

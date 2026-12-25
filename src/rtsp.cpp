@@ -28,6 +28,7 @@ extern "C" {
 #include "input.h"
 #include "logging.h"
 #include "network.h"
+#include "product_names.h"
 #include "rtsp.h"
 #include "stream.h"
 #include "sync.h"
@@ -489,7 +490,7 @@ namespace rtsp_stream {
         return -1;
       }
 
-      acceptor.set_option(boost::asio::socket_base::reuse_address {true});
+      acceptor.set_option(boost::asio::socket_base::reuse_address {PRODUCT_REUSE_ADDRESS});
 
       auto bind_addr_str = net::get_bind_address(af);
       const auto bind_addr = boost::asio::ip::make_address(bind_addr_str, ec);
