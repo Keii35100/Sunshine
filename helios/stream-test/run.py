@@ -62,6 +62,7 @@ class Watcher(threading.Thread):
         reached = next((i for i, p in enumerate(self.cursor) if all(abs(a - b) <= 3 for a, b in zip(p, middle))), None)
         pressed = next((i for i, (buttons, trigger, x, y) in enumerate(self.pads)
                         if buttons == 0x1000 and trigger == 255 and abs(x - 20000) < 300 and abs(y + 20000) < 300), None)
+        print("Seen by Windows: cursor", self.cursor[:12], "controller", self.pads[:12], flush=True)
         return {
             "mouse goes to a place": reached is not None,
             "mouse moves by a distance": reached is not None and any(x > middle[0] + 20 and y > middle[1] + 10 for x, y in self.cursor[reached:]),
@@ -177,7 +178,7 @@ def main(folder, settings, client, out, runs="3", seconds="32"):
         winsound.PlaySound(str(base.work / "tone.wav"), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP)
     results = []
     try:
-        with Engine(folder, settings) as engine:
+        with Engine(folder, settings, "min_log_level=debug") as engine:
             device = base.Device("Stream-Test")
             device.pair()
             app = engine.desktop(device)

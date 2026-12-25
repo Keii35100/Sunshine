@@ -1,0 +1,48 @@
+---
+# Temporary: finds out why no input was seen in run 51766932734.
+name: Input diagnosis
+permissions: {}
+on:
+  push:
+    branches: ['claude/project-thread-y071sr']
+    paths: [.github/workflows/input-diagnosis.yml]
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51766932734 --name stream-client --dir client
+          gh run download 51760409595 --name helios-core --dir core
+          python -m pip install --quiet cryptography pillow
+          curl.exe -sSfLO https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe
+          $file = Get-Item ViGEmBus_1.22.0_x64_x86_arm64.exe
+          if ((Get-FileHash $file).Hash -ne '89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A') { throw 'Not the expected driver' }
+          $setup = Start-Process $file.FullName /exenoui, /qn, /norestart, '/L*v', "$pwd\driver.log" -Wait -PassThru
+          Write-Host "Driver installer: $($setup.ExitCode)"
+          Get-Content driver.log -ErrorAction SilentlyContinue | Select-String 'return value 3|error' | Select-Object -First 15
+          python -c @'
+          import ctypes, time
+          u = ctypes.windll.user32
+          p = (ctypes.c_long * 2)()
+          print('set', u.SetCursorPos(5, 5), 'get', u.GetCursorPos(p), tuple(p), 'error', ctypes.GetLastError())
+          u.mouse_event(1, 100, 50, 0, 0); time.sleep(.2)
+          print('after mouse_event', u.GetCursorPos(p), tuple(p))
+          u.keybd_event(0x87, 0, 0, 0); time.sleep(.1); print('F24', hex(u.GetAsyncKeyState(0x87) & 0xffff)); u.keybd_event(0x87, 0, 2, 0)
+          '@
+          python helios/stream-test/run.py core helios/helios.conf client/stream-client.exe results 1 14
+          Write-Host '--- client'; Get-Content results/run-1-client.log -Tail 40
+          Write-Host '--- engine'; Get-Content results/engine.log | Select-String 'nput|gamepad|mouse|keyboard|ViGEm|virtualhid|controller|Warning|desktop' | Select-Object -Last 80
