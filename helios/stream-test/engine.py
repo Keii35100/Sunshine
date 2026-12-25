@@ -23,6 +23,8 @@ class Engine:
                         f"credentials_file={base.work / 'login.json'}", *options]
 
     def __enter__(self):
+        for left_over in (self.log, base.work / "state.json", base.work / "login.json"):
+            left_over.unlink(missing_ok=True)
         self.process = subprocess.Popen(self.command, cwd=self.program.parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         user, password = base.LOGIN
         for _ in range(60):

@@ -90,6 +90,10 @@ jobs:
             artifact: 17839820626
             sha256: 4add8a43b3e0f865e74debbbf95d53bd60375e3ec474de30ef8bc731d0b2e7ff
             slow: slow-controller
+          # Built from 72bb8ec91a8420a874b02702511c177b3bc3495c by run 51771117069.
+          - engine: Helios Core
+            artifact: 17842688410
+            sha256: 2a85d8768c6d22e6030d3e081dedfdc8b97d2dfc39b49f1bc4807effcfe331f4
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
