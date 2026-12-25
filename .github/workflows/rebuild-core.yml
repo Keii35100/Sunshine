@@ -1,0 +1,113 @@
+---
+# Builds the fixed Helios Core once more from the same commit and compares it with the copy that Helios carries.
+# It runs only when this file changes, because a build takes about 17 minutes.
+name: Rebuild the fixed Helios Core
+permissions: {}
+
+on:
+  push:
+    branches:
+      - 'claude/**'
+    paths:
+      - .github/workflows/rebuild-core.yml
+
+env:
+  # The same build as in stream-test.yml.
+  COMMIT: 901c7def3ca6bfe10a36a30b32c06445321a7268
+  BRANCH: claude/project-thread-jufny7
+  BUILD_VERSION: 2026.914.233613
+  CORE_ARTIFACT: 17839820626
+  CORE_SHA256: 4add8a43b3e0f865e74debbbf95d53bd60375e3ec474de30ef8bc731d0b2e7ff
+
+jobs:
+  rebuild:
+    name: Build and compare
+    runs-on: windows-2022
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: 901c7def3ca6bfe10a36a30b32c06445321a7268
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up build tools
+        uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884  # v2.32.0
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-cppwinrt
+            mingw-w64-ucrt-x86_64-curl-winssl
+            mingw-w64-ucrt-x86_64-miniupnpc
+            mingw-w64-ucrt-x86_64-MinHook
+            mingw-w64-ucrt-x86_64-nlohmann-json
+            mingw-w64-ucrt-x86_64-onevpl
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-toolchain
+
+      - name: Build
+        shell: msys2 {0}
+        run: |
+          pacman -Q > build-tools.txt
+          cmake -C helios/options.cmake -B build -G Ninja -S . \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DSUNSHINE_ASSETS_DIR=assets
+          ninja -C build
+          cd build
+          cpack -G ZIP
+          mkdir ../built
+          cmake -E chdir ../built cmake -E tar xf ../build/cpack_artifacts/Sunshine.zip
+
+      - name: Package the same way
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem built -Recurse -Filter HeliosCore.exe | Select-Object -First 1
+          helios/package.ps1 -Built $exe.DirectoryName -Out package `
+            -Version "2026.914.233613+$("$env:COMMIT".Substring(0, 8))" `
+            -Source "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/tree/$env:COMMIT"
+
+      - name: Compare with the fixed build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl.exe -sSfL -H "Authorization: Bearer $env:GH_TOKEN" -o fixed.zip `
+            "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:CORE_ARTIFACT/zip"
+          if ((Get-FileHash fixed.zip).Hash -ne $env:CORE_SHA256) { throw 'This is not the fixed Helios Core' }
+          Expand-Archive fixed.zip fixed
+          $lists = foreach ($folder in 'fixed', 'package') {
+            $root = (Resolve-Path $folder).Path
+            , (Get-ChildItem $root -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($root, $_.FullName) } | Sort-Object)
+          }
+          $missing = Compare-Object $lists[0] $lists[1]
+          foreach ($file in $lists[0]) {
+            if (-not (Test-Path "package/$file")) { continue }
+            $a, $b = (Get-Item "fixed/$file"), (Get-Item "package/$file")
+            $same = (Get-FileHash $a).Hash -eq (Get-FileHash $b).Hash
+            if (-not $same -or $file -match 'exe$|dll$') { "{0}  {1}  {2} / {3} bytes" -f $(if ($same) { 'SAME     ' } else { 'DIFFERENT' }), $file, $a.Length, $b.Length }
+          }
+          Write-Host "$($lists[0].Count) files in the fixed build, $($lists[1].Count) in the new one"
+          if ($missing) { $missing | Out-Host; throw 'The two builds do not have the same files' }
+
+      - name: Check that the new build runs
+        shell: pwsh
+        run: helios/smoke-test.ps1 -AppDir (Resolve-Path package) -Config helios/helios.conf -Helios
+
+      - name: Keep the list of build tools
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: build-tools
+          path: build-tools.txt
+
+      - name: Show the list of build tools
+        shell: pwsh
+        run: Get-Content build-tools.txt | Select-String 'ucrt'
