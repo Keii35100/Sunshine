@@ -14,6 +14,12 @@ The exceptions are two build options. A plain build leaves them alone and is sti
   While a device is connected, a second paired device can't join, start or stop anything and gets a
   message that says why. The same device can always reconnect.
   It also refuses to start on ports that another program uses (`src/confighttp.cpp` too).
+  It also adds recording for troubleshooting (`src/helios_recorder.cpp`, with small hooks in `src/main.cpp`,
+  `src/stream.cpp`, `src/nvhttp.cpp`, `src/confighttp.cpp`). It is off until `POST /api/recording` turns it on.
+  Each session then becomes a file in `config\recordings` with one line per second. The device gets the file's name
+  in the answer to its launch request and hands in its own file afterwards. The newest ten sessions are kept.
+  Recordings use a fixed list of measurements and messages, never Sunshine's own log: that one can hold
+  stream keys, certificates and typed keys.
 
 There is no installer here. Helios carries the finished folder, sets it up and runs it.
 Helios Core and Sunshine can be installed on the same PC, but they use the same network ports,
@@ -28,6 +34,7 @@ so only one can run at a time.
 | `ABOUT.txt` | Credit to Sunshine and a link to the source, shipped with every build |
 | `smoke-test.ps1` | Starts the built program and checks that the settings took effect |
 | `one-device-test.py` | Checks the one-device rule with two pretend devices. Test machines only |
+| `recording-test.py` | Records a session with a pretend device and checks that nothing private is in it. Test machines only |
 | `service-test.ps1` | Runs it as a service next to an installed Sunshine. Test machines only |
 
 **Build:** follow Sunshine's Windows build guide, but run CMake like this:

@@ -35,6 +35,9 @@
 #include "display_device.h"
 #include "entry_handler.h"
 #include "globals.h"
+#ifdef HELIOS_CORE
+  #include "helios_recorder.h"
+#endif
 #include "httpcommon.h"
 #include "logging.h"
 #include "main.h"
@@ -445,6 +448,10 @@ int main(int argc, char *argv[]) {
   if (!platf_deinit_guard) {
     BOOST_LOG(error) << "Platform failed to initialize"sv;
   }
+
+#ifdef HELIOS_CORE
+  helios::recorder::init(platf::appdata() / "recordings");
+#endif
 
   auto proc_deinit_guard = proc::init();
   if (!proc_deinit_guard) {

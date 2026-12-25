@@ -27,6 +27,9 @@
 #include "display_device.h"
 #include "file_handler.h"
 #include "globals.h"
+#ifdef HELIOS_CORE
+  #include "helios_recorder.h"
+#endif
 #include "httpcommon.h"
 #include "logging.h"
 #include "network.h"
@@ -1348,6 +1351,22 @@ namespace nvhttp {
   }
 #endif
 
+#ifdef HELIOS_CORE
+  /**
+   * @brief Take in the recording that a paired device made of its last session.
+   *
+   * @param response HTTP response object to populate.
+   * @param request HTTP request data from the client.
+   */
+  void store_recording(resp_https_t response, req_https_t request) {
+    const auto args = request->parse_query_string();
+    const auto name = args.find("name"s);
+    const bool stored = name != std::end(args) && helios::recorder::store_client(name->second, request->content.string());
+    response->write(stored ? SimpleWeb::StatusCode::success_ok : SimpleWeb::StatusCode::client_error_bad_request);
+    response->close_connection_after_response = true;
+  }
+#endif
+
   /**
    * @brief Launch the requested application for a GameStream session.
    *
@@ -1466,6 +1485,13 @@ namespace nvhttp {
     );
     tree.put("root.gamesession", 1);
 
+#ifdef HELIOS_CORE
+    // The device then records the same session under this name.
+    if (const auto recording = helios::recorder::prepare(launch_session->id); !recording.empty()) {
+      tree.put("root.heliosRecording", recording);
+    }
+#endif
+
     rtsp_stream::launch_session_raise(launch_session);
 
     // Stream was started successfully, we will revert the config when the app or session terminates
@@ -1572,6 +1598,13 @@ namespace nvhttp {
       )
     );
     tree.put("root.resume", 1);
+
+#ifdef HELIOS_CORE
+    // The device then records the same session under this name.
+    if (const auto recording = helios::recorder::prepare(launch_session->id); !recording.empty()) {
+      tree.put("root.heliosRecording", recording);
+    }
+#endif
 
     rtsp_stream::launch_session_raise(launch_session);
   }
@@ -1747,6 +1780,10 @@ namespace nvhttp {
       resume(host_audio, resp, req);
     };
     https_server.resource["^/cancel$"]["GET"] = cancel;
+#ifdef HELIOS_CORE
+    https_server.resource["^/heliosRecording$"]["POST"] = store_recording;
+    https_server.config.max_request_streambuf_size = helios::recorder::MAX_CLIENT_BYTES + 64 * 1024;
+#endif
 
     https_server.config.reuse_address = PRODUCT_REUSE_ADDRESS;
     https_server.config.address = net::get_bind_address(address_family);

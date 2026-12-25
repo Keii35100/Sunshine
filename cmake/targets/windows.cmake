@@ -12,4 +12,7 @@ if(SUNSHINE_HELIOS_CORE)
     set_target_properties(sunshine PROPERTIES OUTPUT_NAME HeliosCore)
     set_target_properties(sunshinesvc PROPERTIES OUTPUT_NAME HeliosCoreService)
     target_sources(sunshinesvc PRIVATE $<TARGET_OBJECTS:sunshine_rc_object>)
+    target_sources(sunshine PRIVATE
+            "${CMAKE_SOURCE_DIR}/src/helios_recorder.cpp"
+            "${CMAKE_SOURCE_DIR}/src/helios_recorder.h")
 endif()

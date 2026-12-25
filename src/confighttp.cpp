@@ -42,6 +42,9 @@
 #include "display_device.h"
 #include "file_handler.h"
 #include "globals.h"
+#ifdef HELIOS_CORE
+  #include "helios_recorder.h"
+#endif
 #include "httpcommon.h"
 #include "input.h"
 #include "logging.h"
@@ -1739,6 +1742,54 @@ namespace confighttp {
     }
   }
 
+#ifdef HELIOS_CORE
+  /**
+   * @brief Tell whether streaming sessions are recorded.
+   *
+   * @param response HTTP response object to populate.
+   * @param request HTTP request data from the client.
+   */
+  void getRecording(const resp_https_t &response, const req_https_t &request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    nlohmann::json output_tree;
+    output_tree["status"] = true;
+    output_tree["enabled"] = helios::recorder::enabled();
+    send_response(response, output_tree);
+  }
+
+  /**
+   * @brief Turn the recording of streaming sessions on or off.
+   *
+   * @param response HTTP response object to populate.
+   * @param request HTTP request data from the client.
+   */
+  void setRecording(const resp_https_t &response, const req_https_t &request) {
+    if (!check_content_type(response, request, "application/json")) {
+      return;
+    }
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    std::string client_id = get_client_id(request);
+    if (!validate_csrf_token(response, request, client_id)) {
+      return;
+    }
+
+    try {
+      const auto input_tree = nlohmann::json::parse(request->content.string());
+      nlohmann::json output_tree;
+      output_tree["status"] = helios::recorder::set_enabled(input_tree.at("enabled").get<bool>());
+      send_response(response, output_tree);
+    } catch (const nlohmann::json::exception &) {
+      bad_request(response, request, "enabled must be true or false");
+    }
+  }
+#endif
+
   /**
    * @brief List client pairing requests that are waiting for PIN approval.
    *
@@ -2377,6 +2428,10 @@ namespace confighttp {
     server.resource["^/api/pin$"]["GET"] = getPendingPairings;
     server.resource["^/api/pin$"]["POST"] = savePin;
     server.resource["^/api/logs$"]["GET"] = getLogs;
+#ifdef HELIOS_CORE
+    server.resource["^/api/recording$"]["GET"] = getRecording;
+    server.resource["^/api/recording$"]["POST"] = setRecording;
+#endif
     server.resource["^/api/reset-display-device-persistence$"]["POST"] = resetDisplayDevicePersistence;
     server.resource["^/api/reset-portal-token$"]["POST"] = resetPortalToken;
     server.resource["^/api/restart$"]["POST"] = restart;

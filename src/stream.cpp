@@ -26,6 +26,9 @@ extern "C" {
 #include "config.h"
 #include "display_device.h"
 #include "globals.h"
+#ifdef HELIOS_CORE
+  #include "helios_recorder.h"
+#endif
 #include "input.h"
 #include "logging.h"
 #include "network.h"
@@ -1192,6 +1195,9 @@ namespace stream {
 
     server->map(packetTypes[IDX_REQUEST_IDR_FRAME], [&](session_t *session, const std::string_view &payload) {
       BOOST_LOG(debug) << "type [IDX_REQUEST_IDR_FRAME]"sv;
+#ifdef HELIOS_CORE
+      helios::recorder::key_frame_request();
+#endif
 
       session->video.idr_events->raise(true);
     });
@@ -1205,6 +1211,9 @@ namespace stream {
         << "type [IDX_INVALIDATE_REF_FRAMES]"sv << std::endl
         << "firstFrame [" << firstFrame << ']' << std::endl
         << "lastFrame [" << lastFrame << ']';
+#ifdef HELIOS_CORE
+      helios::recorder::missed_frames_report();
+#endif
 
       session->video.invalidate_ref_frames_events->raise(std::make_pair(firstFrame, lastFrame));
     });
@@ -1594,6 +1603,18 @@ namespace stream {
       } else {
         frame_header.frame_processing_latency = 0;
       }
+#ifdef HELIOS_CORE
+      // Off, a frame costs this one check.
+      std::optional<helios::recorder::frame_info_t> helios_frame;
+      std::chrono::steady_clock::time_point helios_send_start;
+      if (helios::recorder::active) {
+        helios_frame = {packet->frame_index(), packet->data_size(), packet->is_idr()};
+        if (packet->frame_timestamp) {
+          helios_frame->prepare_ms = frame_header.frame_processing_latency / 10.;
+        }
+        helios_send_start = std::chrono::steady_clock::now();
+      }
+#endif
 
       auto fecPercentage = config::stream.fec_percentage;
 
@@ -1833,6 +1854,12 @@ namespace stream {
         });
 
         session->video.lowseq = lowseq;
+#ifdef HELIOS_CORE
+        if (helios_frame) {
+          helios_frame->send_time = std::chrono::steady_clock::now() - helios_send_start;
+          helios::recorder::frame(*helios_frame);
+        }
+#endif
       } catch (const std::exception &e) {
         BOOST_LOG(error) << "Broadcast video failed "sv << e.what();
         std::this_thread::sleep_for(100ms);
@@ -2256,6 +2283,10 @@ namespace stream {
         platf::streaming_will_stop();
       }
 
+#ifdef HELIOS_CORE
+      helios::recorder::end(session.launch_session_id);
+#endif
+
       BOOST_LOG(debug) << "Session ended"sv;
     }
 
@@ -2287,6 +2318,14 @@ namespace stream {
       session.audio.peer.port(0);
 
       session.pingTimeout = std::chrono::steady_clock::now() + config::stream.ping_timeout;
+
+#ifdef HELIOS_CORE
+      const auto &video = session.config.monitor;
+      helios::recorder::begin(
+        session.launch_session_id,
+        {video.width, video.height, video.framerate, video.bitrate, video.videoFormat, video.dynamicRange != 0}
+      );
+#endif
 
       session.audioThread = std::jthread {audioThread, &session};
       session.videoThread = std::jthread {videoThread, &session};

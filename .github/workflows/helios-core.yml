@@ -113,6 +113,11 @@ jobs:
           python -m pip install --quiet cryptography
           python helios/one-device-test.py (Resolve-Path package) helios/helios.conf
 
+      - name: Recording a session
+        if: always()
+        shell: pwsh
+        run: python helios/recording-test.py (Resolve-Path package) helios/helios.conf
+
       - name: Get the official Sunshine
         if: always()
         shell: pwsh
