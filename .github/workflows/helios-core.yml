@@ -8,6 +8,9 @@ on:
     branches:
       - light
       - 'claude/**'
+    paths-ignore:
+      - .github/workflows/stream-test.yml
+      - helios/stream-test/**
   workflow_dispatch:
 
 concurrency:

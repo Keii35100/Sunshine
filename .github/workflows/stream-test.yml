@@ -1,0 +1,154 @@
+---
+# Streams from the official Sunshine and from one fixed Helios Core to a client made with Moonlight's own library.
+# These machines have no graphics card: this tests delivery and decoding, not NVIDIA, AMD, Wi-Fi or speed.
+name: Stream test
+permissions: {}
+
+on:
+  push:
+    branches:
+      - 'claude/**'
+    paths:
+      - .github/workflows/stream-test.yml
+      - helios/one-device-test.py
+      - helios/stream-test/**
+  workflow_dispatch:
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+env:
+  # Helios Core 901c7def3ca6bfe10a36a30b32c06445321a7268, built by run 51760409595.
+  CORE_ARTIFACT: 17839820626
+  CORE_SHA256: 4add8a43b3e0f865e74debbbf95d53bd60375e3ec474de30ef8bc731d0b2e7ff
+  SUNSHINE_VERSION: v2026.914.233613
+
+jobs:
+  client:
+    name: Build the client
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get Moonlight's connection library
+        run: git submodule update --init --recursive --depth 1 third-party/moonlight-common-c
+
+      - name: Set up build tools
+        uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884  # v2.32.0
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ffmpeg
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-toolchain
+
+      - name: Build
+        shell: msys2 {0}
+        run: |
+          library=$(git ls-tree HEAD third-party/moonlight-common-c | awk '{print $3}')
+          cmake -B build-client -G Ninja -S helios/stream-test -DCMAKE_BUILD_TYPE=Release \
+            -DCLIENT_VERSION="${GITHUB_SHA:0:8}, moonlight-common-c ${library:0:8}"
+          ninja -C build-client
+          mkdir client
+          cp build-client/stream-client.exe client
+          ldd client/stream-client.exe | awk '/ucrt64/ {print $3}' | xargs -I{} cp {} client
+
+      - name: Upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: stream-client
+          path: client/
+          if-no-files-found: error
+
+  stream:
+    name: Stream from ${{ matrix.engine }}
+    needs: client
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [Sunshine, Helios Core]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the client
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          name: stream-client
+          path: client
+
+      - name: Get the official Sunshine
+        if: matrix.engine == 'Sunshine'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:SUNSHINE_VERSION --repo LizardByte/Sunshine --dir official --pattern '*AMD64*.zip'
+          $zip = Get-ChildItem official -Filter *.zip | Select-Object -First 1
+          Write-Host "$($zip.Name) $((Get-FileHash $zip).Hash)"
+          Expand-Archive $zip.FullName official/app
+          $exe = Get-ChildItem official/app -Recurse -Filter sunshine.exe | Select-Object -First 1
+          "ENGINE=$($exe.DirectoryName)" >> $env:GITHUB_ENV
+
+      - name: Get the fixed Helios Core
+        if: matrix.engine == 'Helios Core'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl.exe -sSfL -H "Authorization: Bearer $env:GH_TOKEN" -o core.zip `
+            "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:CORE_ARTIFACT/zip"
+          $hash = (Get-FileHash core.zip).Hash
+          if ($hash -ne $env:CORE_SHA256) { throw "This is not the fixed Helios Core: $hash" }
+          Expand-Archive core.zip core
+          Write-Host "$(Get-Content core/version.txt) $hash"
+          "ENGINE=$(Resolve-Path core)" >> $env:GITHUB_ENV
+
+      - name: Install the controller driver
+        shell: pwsh
+        run: |
+          curl.exe -sSfLO https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe
+          $file = Get-Item ViGEmBus_1.22.0_x64_x86_arm64.exe
+          if ((Get-FileHash $file).Hash -ne '89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A') { throw 'Not the expected driver' }
+          $setup = Start-Process $file.FullName /exenoui, /qn, /norestart -Wait -PassThru
+          Write-Host "Installer finished with code $($setup.ExitCode)"
+          Get-CimInstance Win32_SystemDriver -Filter "Name='ViGEmBus'" | Format-List Name, State
+
+      - name: The old video check, for comparison
+        shell: pwsh
+        run: |
+          python -m pip install --quiet cryptography pillow
+          New-Item -ItemType Directory results | Out-Null
+          python helios/stream-test/old-check.py $env:ENGINE helios/helios.conf results/old-check.json
+
+      - name: Stream three times
+        if: '!cancelled()'
+        shell: pwsh
+        run: python helios/stream-test/run.py $env:ENGINE helios/helios.conf client/stream-client.exe results
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: results ${{ matrix.engine }}
+          path: results/

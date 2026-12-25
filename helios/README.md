@@ -28,6 +28,7 @@ so only one can run at a time.
 | `ABOUT.txt` | Credit to Sunshine and a link to the source, shipped with every build |
 | `smoke-test.ps1` | Starts the built program and checks that the settings took effect |
 | `one-device-test.py` | Checks the one-device rule with two pretend devices. Test machines only |
+| `stream-test/` | Streams to a client made with Moonlight's own library and checks picture, input and sound. Test machines only. Started by `.github/workflows/stream-test.yml` |
 | `service-test.ps1` | Runs it as a service next to an installed Sunshine. Test machines only |
 
 **Build:** follow Sunshine's Windows build guide, but run CMake like this:

@@ -133,9 +133,10 @@ class Device:
     def ask(self, path, **args):
         return self._get(http.client.HTTPSConnection(HOST, 47984, timeout=90, context=self.context), path, args)
 
-    def launch(self, app):
-        return self.ask("/launch", appid=app, mode="1280x720x60", sops=0, rikey=secrets.token_hex(16), rikeyid=1,
-                        localAudioPlayMode=0, surroundAudioInfo=196610)
+    def launch(self, app, **more):
+        self.rikey = secrets.token_hex(16)
+        return self.ask("/launch", appid=app, mode="1280x720x60", sops=0, rikey=self.rikey, rikeyid=1,
+                        localAudioPlayMode=0, surroundAudioInfo=196610, **more)
 
     def resume(self):
         return self.ask("/resume", rikey=secrets.token_hex(16), rikeyid=1)
@@ -223,4 +224,5 @@ def main(folder, settings):
         sys.exit(f"{len(failures)} check(s) failed: {'; '.join(failures)}")
 
 
-main(*sys.argv[1:])
+if __name__ == "__main__":
+    main(*sys.argv[1:])
