@@ -1,12 +1,16 @@
 # Build options for Helios Core.
 #
 # Helios Core is Sunshine with the parts Helios doesn't need switched off.
-# Nothing in Sunshine's own source is changed, so its updates still merge cleanly.
+# Sunshine's code is still there. These options only leave it out of the build.
 #
 # Use it as:  cmake -C helios/options.cmake -B build -G Ninja -S .
 
 # Helios has its own tray icon. This also drops the Qt library.
 set(SUNSHINE_ENABLE_TRAY OFF CACHE BOOL "")
+
+# Helios has its own window, so Sunshine's web pages are left out.
+# The API behind them stays: Helios uses it for settings and pairing.
+set(SUNSHINE_ENABLE_WEB_UI OFF CACHE BOOL "")
 
 # Not needed to run Helios Core.
 set(BUILD_DOCS OFF CACHE BOOL "")

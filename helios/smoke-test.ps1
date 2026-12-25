@@ -18,11 +18,18 @@ $failures = @()
 function Check([string] $name, [bool] $ok) {
     if ($ok) { Write-Host "PASS  $name" } else { Write-Host "FAIL  $name"; $script:failures += $name }
 }
-function Get-Status([string] $url) {
-    (Invoke-WebRequest $url -SkipCertificateCheck -SkipHttpErrorCheck -MaximumRedirection 0 -TimeoutSec 10 -ErrorAction SilentlyContinue).StatusCode
+function Get-Status([string] $url, [string] $login = '') {
+    $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($login))
+    $headers = if ($login) { @{ Authorization = "Basic $basic" } } else { @{} }
+    (Invoke-WebRequest $url -Headers $headers -SkipCertificateCheck -SkipHttpErrorCheck -MaximumRedirection 0 -TimeoutSec 10 -ErrorAction SilentlyContinue).StatusCode
 }
 
 $exe = Join-Path $AppDir 'sunshine.exe'
+# A throwaway login, made the way Helios can make one: without any web page.
+$login = 'helios-test:' + [guid]::NewGuid().ToString('N')
+$user, $password = $login -split ':'
+Start-Process $exe -ArgumentList "`"$conf`"", '--creds', $user, $password -WorkingDirectory $AppDir -Wait -NoNewWindow
+
 $process = Start-Process $exe -ArgumentList "`"$conf`"", "`"log_path=$log`"" -WorkingDirectory $AppDir `
     -RedirectStandardOutput $out -RedirectStandardError (Join-Path $work 'err.txt') -PassThru
 try {
@@ -33,16 +40,23 @@ try {
     }
     Check 'Moonlight clients can find it (serverinfo answers)' ($info -match '<hostname>')
 
-    $local = 0
+    $api = 0
     foreach ($attempt in 1..10) {
-        try { $local = Get-Status 'https://127.0.0.1:47990/welcome' } catch { $local = 0 }
-        if ($local) { break }
+        try { $api = Get-Status 'https://127.0.0.1:47990/api/config' $login } catch { $api = 0 }
+        if ($api) { break }
         Start-Sleep 2
     }
-    Check "This PC can open the web interface (status $local)" ($local -in 200, 307)
+    Check "Settings API works from this PC (status $api)" ($api -eq 200)
+    $pin = Get-Status 'https://127.0.0.1:47990/api/pin' $login
+    Check "Pairing API works from this PC (status $pin)" ($pin -eq 200)
+    $anonymous = Get-Status 'https://127.0.0.1:47990/api/config'
+    Check "The API asks for a login (status $anonymous)" ($anonymous -eq 401)
+    $page = Get-Status 'https://127.0.0.1:47990/' $login
+    $pageExpected = if ($Helios) { 404 } else { 200 }
+    Check "Web page answers $pageExpected (status $page)" ($page -eq $pageExpected)
 
     $address = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress
-    $network = Get-Status "https://${address}:47990/welcome"
+    $network = Get-Status "https://${address}:47990/api/config" $login
     $text = (Get-Content $log, $out -ErrorAction SilentlyContinue) -join "`n"
 
     if ($Helios) {

@@ -2341,6 +2341,7 @@ namespace confighttp {
     server.default_resource["PUT"] = bad_request_handler;
     server.default_resource["GET"] = not_found_handler;
 
+#ifndef SUNSHINE_NO_WEB_UI
     // web pages
     server.resource["^/$"]["GET"] = page_handler("index.html");
     server.resource["^/apps/?$"]["GET"] = page_handler("apps.html");
@@ -2352,6 +2353,7 @@ namespace confighttp {
     server.resource["^/pin/?$"]["GET"] = page_handler("pin.html");
     server.resource["^/troubleshooting/?$"]["GET"] = page_handler("troubleshooting.html");
     server.resource["^/welcome/?$"]["GET"] = page_handler("welcome.html", false, true);
+#endif
 
     // rest api
     server.resource["^/api/browse$"]["GET"] = browseDirectory;
@@ -2381,10 +2383,12 @@ namespace confighttp {
     server.resource["^/api/virtual-input/license$"]["POST"] = updateVirtualInputLicense;
     server.resource["^/api/virtual-input/status$"]["GET"] = getVirtualInputStatus;
 
+#ifndef SUNSHINE_NO_WEB_UI
     // static/dynamic resources
     server.resource["^/images/sunshine.ico$"]["GET"] = getFaviconImage;
     server.resource["^/images/logo-sunshine-45.png$"]["GET"] = getSunshineLogoImage;
     server.resource["^/assets\\/.+$"]["GET"] = getAsset;
+#endif
 
     server.config.reuse_address = true;
     server.config.address = net::get_bind_address(address_family);

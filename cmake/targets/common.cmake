@@ -48,6 +48,7 @@ else()
 endif()
 
 #WebUI build
+if(SUNSHINE_ENABLE_WEB_UI)
 find_program(NPM npm REQUIRED)
 
 if(WIN32)
@@ -93,6 +94,7 @@ add_custom_target(web-ui ALL
         COMMAND "${CMAKE_COMMAND}" -E env "${NPM_PATH}" ${NPM_COMMAND} "${NPM}" ci ${NPM_INSTALL_FLAGS}
         COMMAND "${CMAKE_COMMAND}" -E env "${NPM_PATH}" "SUNSHINE_BUILD_HOMEBREW=${NPM_BUILD_HOMEBREW}" "SUNSHINE_SOURCE_ASSETS_DIR=${NPM_SOURCE_ASSETS_DIR}" "SUNSHINE_ASSETS_DIR=${NPM_ASSETS_DIR}" ${NPM_COMMAND} "${NPM}" run build  # cmake-lint: disable=C0301
         VERBATIM)
+endif()
 
 # docs
 if(BUILD_DOCS)

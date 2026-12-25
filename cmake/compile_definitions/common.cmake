@@ -244,3 +244,8 @@ else()
     message(STATUS "Tray icon disabled")
 endif()
 list(APPEND SUNSHINE_DEFINITIONS SUNSHINE_TRAY=${SUNSHINE_TRAY})
+
+# web pages
+if(NOT SUNSHINE_ENABLE_WEB_UI)
+    list(APPEND SUNSHINE_DEFINITIONS SUNSHINE_NO_WEB_UI)
+endif()
