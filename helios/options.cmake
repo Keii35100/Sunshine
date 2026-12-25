@@ -8,6 +8,7 @@
 # Windows shows it as Helios Core: HeliosCore.exe, service HeliosCore.
 # It shares no program, service, log or NVIDIA profile with an installed Sunshine.
 set(SUNSHINE_HELIOS_CORE ON CACHE BOOL "")
+set(SUNSHINE_ICON_PATH "${CMAKE_CURRENT_LIST_DIR}/helios.ico" CACHE STRING "")
 
 # Helios has its own tray icon. This also drops the Qt library.
 set(SUNSHINE_ENABLE_TRAY OFF CACHE BOOL "")

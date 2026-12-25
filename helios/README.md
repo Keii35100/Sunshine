@@ -21,6 +21,7 @@ so only one can run at a time.
 | File | What it does |
 | --- | --- |
 | `options.cmake` | Build options: Helios Core names, no web pages, no tray icon, no Qt, no manual pages, no test programs |
+| `helios.ico` | The Helios icon, copied from the Helios app |
 | `helios.conf` | Settings: API for this PC only, ViGEmBus controllers, no AV1, no HDR switching |
 | `package.ps1` | Collects the files Helios carries |
 | `ABOUT.txt` | Credit to Sunshine and a link to the source, shipped with every build |
