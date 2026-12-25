@@ -9,6 +9,7 @@ on:
       - light
       - 'claude/**'
     paths-ignore:
+      - .github/workflows/engine-tests.yml
       - .github/workflows/rebuild-core.yml
       - .github/workflows/stream-test.yml
       - helios/stream-test/**

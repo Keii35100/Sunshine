@@ -1,0 +1,71 @@
+---
+# Runs Sunshine's own tests for input and controllers on Helios Core's source. They use a pretend controller driver,
+# so they also cover LizardByte's paid Virtual HID Driver as far as that is possible without buying it.
+name: Engine tests
+permissions: {}
+
+on:
+  push:
+    branches:
+      - light
+      - 'claude/**'
+    paths:
+      - .github/workflows/engine-tests.yml
+      - src/**
+      - tests/**
+      - third-party/**
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Input and controllers
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up build tools
+        uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884  # v2.32.0
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-cppwinrt
+            mingw-w64-ucrt-x86_64-curl-winssl
+            mingw-w64-ucrt-x86_64-miniupnpc
+            mingw-w64-ucrt-x86_64-MinHook
+            mingw-w64-ucrt-x86_64-nlohmann-json
+            mingw-w64-ucrt-x86_64-onevpl
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-toolchain
+
+      - name: Build
+        shell: msys2 {0}
+        env:
+          BRANCH: ${{ github.ref_name }}
+          BUILD_VERSION: 2026.914.233613
+          COMMIT: ${{ github.sha }}
+        run: |
+          cmake -C helios/options.cmake -B build -G Ninja -S . \
+            -DBUILD_TESTS=ON \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DSUNSHINE_ASSETS_DIR=assets
+          ninja -C build test_sunshine
+
+      - name: Test
+        shell: msys2 {0}
+        working-directory: build/tests
+        run: ./test_sunshine.exe --gtest_filter='*VirtualHid*:*Input*:*Gamepad*:*Keyboard*:*Mouse*'
