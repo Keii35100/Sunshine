@@ -2,6 +2,7 @@ Helios Core is a modified version of Sunshine, made by LizardByte and its contri
 Original project: https://github.com/LizardByte/Sunshine
 
 It is free software under the GNU General Public License, version 3 (see LICENSE and NOTICE).
-Changes: other program and service names, no web pages, no tray icon.
+Changes: other program and service names, no web pages, no tray icon,
+one connected device at a time.
 
 The exact source code of this build:

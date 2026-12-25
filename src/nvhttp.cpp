@@ -1321,6 +1321,32 @@ namespace nvhttp {
     }
   }
 
+#ifdef HELIOS_CORE
+  /**
+   * @brief Refuse a request while a different device is connected. Helios Core serves one device at a time.
+   *
+   * @param tree Response to fill in when the request is refused.
+   * @param result Name of the result field that the client reads for this request.
+   * @return True when the request is refused.
+   */
+  bool refuse_second_device(pt::ptree &tree, const std::string &result) {
+    std::string cert;
+    {
+      std::lock_guard lock {client_auth_mutex()};
+      cert = last_verified_client_cert;
+    }
+    if (!rtsp_stream::another_device_connected(cert)) {
+      return false;
+    }
+
+    BOOST_LOG(info) << "Refused a second device: another one is connected"sv;
+    tree.put("root.<xmlattr>.status_code", 503);
+    tree.put("root.<xmlattr>.status_message", "Another device is using this PC. Only one can connect at a time.");
+    tree.put("root." + result, 0);
+    return true;
+  }
+#endif
+
   /**
    * @brief Launch the requested application for a GameStream session.
    *
@@ -1348,6 +1374,12 @@ namespace nvhttp {
         display_device::revert_configuration();
       }
     });
+
+#ifdef HELIOS_CORE
+    if (refuse_second_device(tree, "gamesession")) {
+      return;
+    }
+#endif
 
     auto args = request->parse_query_string();
     if (
@@ -1462,6 +1494,12 @@ namespace nvhttp {
       response->close_connection_after_response = true;
     });
 
+#ifdef HELIOS_CORE
+    if (refuse_second_device(tree, "resume")) {
+      return;
+    }
+#endif
+
     auto current_appid = proc::proc.running();
     if (current_appid == 0) {
       tree.put("root.resume", 0);
@@ -1554,6 +1592,12 @@ namespace nvhttp {
       response->write(data.str());
       response->close_connection_after_response = true;
     });
+
+#ifdef HELIOS_CORE
+    if (refuse_second_device(tree, "cancel")) {
+      return;
+    }
+#endif
 
     tree.put("root.cancel", 1);
     tree.put("root.<xmlattr>.status_code", 200);

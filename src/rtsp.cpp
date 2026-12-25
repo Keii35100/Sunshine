@@ -10,6 +10,7 @@ extern "C" {
 }
 
 // standard includes
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <format>
@@ -640,6 +641,22 @@ namespace rtsp_stream {
       return (int) _session_slots->size();
     }
 
+    /**
+     * @brief Check whether a different device has a session, or one that is still starting.
+     * @param cert Certificate of the device that asks.
+     * @return True when another device holds the connection.
+     */
+    bool another_device(std::string_view cert) {
+      if (auto starting = launch_event.view(0s); starting && starting->client_cert != cert) {
+        return true;
+      }
+
+      auto lg = _session_slots.lock();
+      return std::ranges::any_of(*_session_slots, [&cert](const auto &slot) {
+        return stream::session::client_cert(*slot) != cert;
+      });
+    }
+
     safe::event_t<std::shared_ptr<launch_session_t>> launch_event;  ///< Launch event.
 
     /**
@@ -755,6 +772,13 @@ namespace rtsp_stream {
     server.clear(false);
 
     return server.session_count();
+  }
+
+  bool another_device_connected(std::string_view cert) {
+    // Forget sessions that have already ended
+    server.clear(false);
+
+    return server.another_device(cert);
   }
 
   void terminate_sessions() {

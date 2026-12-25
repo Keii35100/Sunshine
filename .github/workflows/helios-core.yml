@@ -106,6 +106,13 @@ jobs:
         shell: pwsh
         run: helios/smoke-test.ps1 -AppDir (Resolve-Path package) -Config helios/helios.conf -Helios
 
+      - name: Only one device at a time
+        if: always()
+        shell: pwsh
+        run: |
+          python -m pip install --quiet cryptography
+          python helios/one-device-test.py (Resolve-Path package) helios/helios.conf
+
       - name: Get the official Sunshine
         if: always()
         shell: pwsh

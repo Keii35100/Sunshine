@@ -66,6 +66,13 @@ namespace rtsp_stream {
   int session_count();
 
   /**
+   * @brief Check whether a different paired device is streaming or about to start.
+   * @param cert Certificate of the device that asks.
+   * @return True when another device holds the connection.
+   */
+  bool another_device_connected(std::string_view cert);
+
+  /**
    * @brief Terminates all running streaming sessions.
    */
   void terminate_sessions();

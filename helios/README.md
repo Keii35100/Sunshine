@@ -10,6 +10,9 @@ The exceptions are two build options. A plain build leaves them alone and is sti
   `src/product_names.h`. It touches `cmake/prep/options.cmake`, `cmake/targets/windows.cmake`,
   `cmake/compile_definitions/windows.cmake`, `tools/sunshinesvc.cpp`, `src/entry_handler.cpp` and
   two files in `src/platform/windows/nvprefs`.
+  It also makes Helios Core serve one device at a time (`src/nvhttp.cpp`, `src/rtsp.cpp`, `src/rtsp.h`).
+  While a device is connected, a second paired device can't join, start or stop anything and gets a
+  message that says why. The same device can always reconnect.
 
 There is no installer here. Helios carries the finished folder, sets it up and runs it.
 Helios Core and Sunshine can be installed on the same PC, but they use the same network ports,
@@ -22,6 +25,7 @@ so only one can run at a time.
 | `package.ps1` | Collects the files Helios carries |
 | `ABOUT.txt` | Credit to Sunshine and a link to the source, shipped with every build |
 | `smoke-test.ps1` | Starts the built program and checks that the settings took effect |
+| `one-device-test.py` | Checks the one-device rule with two pretend devices. Test machines only |
 | `service-test.ps1` | Runs it as a service next to an installed Sunshine. Test machines only |
 
 **Build:** follow Sunshine's Windows build guide, but run CMake like this:
