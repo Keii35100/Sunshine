@@ -7,11 +7,12 @@
 
 // local includes
 #include "nvprefs_common.h"
+#include "src/product_names.h"
 
 namespace {
 
-  const auto sunshine_application_profile_name = L"SunshineStream";
-  const auto sunshine_application_path = L"sunshine.exe";
+  const auto sunshine_application_profile_name = PRODUCT_NVIDIA_PROFILE;
+  const auto sunshine_application_path = PRODUCT_NVIDIA_EXE;
 
   void nvapi_error_message(NvAPI_Status status) {
     NvAPI_ShortString message = {};

@@ -7,3 +7,9 @@ list(APPEND SUNSHINE_EXTERNAL_LIBRARIES
         Windowsapp.lib
         Wtsapi32.lib
         version.lib)
+
+if(SUNSHINE_HELIOS_CORE)
+    set_target_properties(sunshine PROPERTIES OUTPUT_NAME HeliosCore)
+    set_target_properties(sunshinesvc PROPERTIES OUTPUT_NAME HeliosCoreService)
+    target_sources(sunshinesvc PRIVATE $<TARGET_OBJECTS:sunshine_rc_object>)
+endif()

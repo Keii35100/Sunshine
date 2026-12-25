@@ -2,18 +2,27 @@
 
 Helios Core is Sunshine with the parts Helios doesn't need switched off.
 Everything Helios adds lives in this folder and in `.github/workflows/helios-core.yml`.
-The one exception is a build option, `SUNSHINE_ENABLE_WEB_UI`, added in four of Sunshine's files:
-`cmake/prep/options.cmake`, `cmake/targets/common.cmake`, `cmake/compile_definitions/common.cmake`
-and `src/confighttp.cpp`. It is on by default, so a plain build is still plain Sunshine.
+The exceptions are two build options. A plain build leaves them alone and is still plain Sunshine:
 
-**Not ready for daily use yet.** With the web pages gone, a new client can only be paired through
-Helios, and Helios can't do that yet. Keep using the normal Sunshine until it can.
+- `SUNSHINE_ENABLE_WEB_UI` leaves out the web pages. It touches `cmake/prep/options.cmake`,
+  `cmake/targets/common.cmake`, `cmake/compile_definitions/common.cmake` and `src/confighttp.cpp`.
+- `SUNSHINE_HELIOS_CORE` changes the names Windows sees. The names are in the new file
+  `src/product_names.h`. It touches `cmake/prep/options.cmake`, `cmake/targets/windows.cmake`,
+  `cmake/compile_definitions/windows.cmake`, `tools/sunshinesvc.cpp`, `src/entry_handler.cpp` and
+  two files in `src/platform/windows/nvprefs`.
+
+There is no installer here. Helios carries the finished folder, sets it up and runs it.
+Helios Core and Sunshine can be installed on the same PC, but they use the same network ports,
+so only one can run at a time.
 
 | File | What it does |
 | --- | --- |
-| `options.cmake` | Build options: no web pages, no tray icon, no Qt, no manual pages, no test programs |
+| `options.cmake` | Build options: Helios Core names, no web pages, no tray icon, no Qt, no manual pages, no test programs |
 | `helios.conf` | Settings: API for this PC only, ViGEmBus controllers, no AV1, no HDR switching |
+| `package.ps1` | Collects the files Helios carries |
+| `ABOUT.txt` | Credit to Sunshine and a link to the source, shipped with every build |
 | `smoke-test.ps1` | Starts the built program and checks that the settings took effect |
+| `service-test.ps1` | Runs it as a service next to an installed Sunshine. Test machines only |
 
 **Build:** follow Sunshine's Windows build guide, but run CMake like this:
 
@@ -22,7 +31,7 @@ cmake -C helios/options.cmake -B build -G Ninja -S .
 ninja -C build
 ```
 
-**Run:** `sunshine.exe path\to\helios.conf`
+**Run:** `HeliosCore.exe path\to\helios.conf`
 
 **Undo:** leave out `-C helios/options.cmake` and use Sunshine's own settings file.
 

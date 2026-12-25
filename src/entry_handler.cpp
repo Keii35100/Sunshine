@@ -17,6 +17,7 @@
 #include "logging.h"
 #include "network.h"
 #include "platform/common.h"
+#include "product_names.h"
 
 extern "C" {
 #ifdef _WIN32
@@ -143,7 +144,7 @@ namespace service_ctrl {
         return;
       }
 
-      service_handle = OpenServiceA(scm_handle, "SunshineService", service_desired_access);
+      service_handle = OpenServiceA(scm_handle, PRODUCT_SERVICE, service_desired_access);
       if (!service_handle) {
         auto winerr = GetLastError();
         BOOST_LOG(error) << "OpenService() failed: "sv << winerr;

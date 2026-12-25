@@ -24,7 +24,8 @@ function Get-Status([string] $url, [string] $login = '') {
     (Invoke-WebRequest $url -Headers $headers -SkipCertificateCheck -SkipHttpErrorCheck -MaximumRedirection 0 -TimeoutSec 10 -ErrorAction SilentlyContinue).StatusCode
 }
 
-$exe = Join-Path $AppDir 'sunshine.exe'
+$exe = Join-Path $AppDir $(if ($Helios) { 'HeliosCore.exe' } else { 'sunshine.exe' })
+$service = if ($Helios) { 'tools\HeliosCoreService.exe' } else { 'tools\sunshinesvc.exe' }
 $login = 'helios-test:' + [guid]::NewGuid().ToString('N')
 $user, $password = $login -split ':'
 
@@ -34,7 +35,7 @@ try {
     $info = $null
     foreach ($attempt in 1..60) {
         if ($process.HasExited) { break }
-        try { $info = (Invoke-WebRequest 'http://127.0.0.1:47989/serverinfo' -TimeoutSec 5).Content; break } catch { Start-Sleep 2 }
+        try { $info = "$(Invoke-RestMethod 'http://127.0.0.1:47989/serverinfo' -TimeoutSec 5 | ForEach-Object { if ($_ -is [xml]) { $_.OuterXml } else { $_ } })"; break } catch { Start-Sleep 2 }
     }
     Check 'Moonlight clients can find it (serverinfo answers)' ($info -match '<hostname>')
 
@@ -83,12 +84,18 @@ try {
 
     Start-Sleep 5
     $process.Refresh()
-    foreach ($file in 'tools\sunshinesvc.exe') { Check "Has $file" (Test-Path (Join-Path $AppDir $file)) }
+    Check "Has $service" (Test-Path (Join-Path $AppDir $service))
+    if ($Helios) {
+        foreach ($file in $exe, (Join-Path $AppDir $service)) {
+            $shown = (Get-Item $file).VersionInfo.FileDescription
+            Check "Windows shows $(Split-Path $file -Leaf) as '$shown'" ($shown -eq 'Helios Core')
+        }
+    }
     Check 'Still running' (-not $process.HasExited)
     if (-not $process.HasExited) {
         Write-Host ("Idle memory: {0:N1} MB" -f ($process.PrivateMemorySize64 / 1MB))
     }
-    Write-Host ("sunshine.exe: {0:N1} MB" -f ((Get-Item $exe).Length / 1MB))
+    Write-Host ("Program: {0:N1} MB" -f ((Get-Item $exe).Length / 1MB))
     $total = (Get-ChildItem $AppDir -Recurse -File | Measure-Object Length -Sum).Sum
     Write-Host ("Whole folder: {0:N1} MB" -f ($total / 1MB))
 }
@@ -96,7 +103,7 @@ finally {
     if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
     # Helios falls back to this when it doesn't know the login.
     $creds = Start-Process $exe -ArgumentList "`"$conf`"", '--creds', $user, $password -WorkingDirectory $AppDir -PassThru -NoNewWindow
-    Check 'sunshine.exe --creds works' ($creds.WaitForExit(30000) -and $creds.ExitCode -eq 0)
+    Check 'Setting a login with --creds works' ($creds.WaitForExit(30000) -and $creds.ExitCode -eq 0)
     Write-Host '--- log ---'
     Get-Content $log, $out -ErrorAction SilentlyContinue | Select-Object -First 200
 }

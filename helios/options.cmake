@@ -5,6 +5,10 @@
 #
 # Use it as:  cmake -C helios/options.cmake -B build -G Ninja -S .
 
+# Windows shows it as Helios Core: HeliosCore.exe, service HeliosCore.
+# It shares no program, service, log or NVIDIA profile with an installed Sunshine.
+set(SUNSHINE_HELIOS_CORE ON CACHE BOOL "")
+
 # Helios has its own tray icon. This also drops the Qt library.
 set(SUNSHINE_ENABLE_TRAY OFF CACHE BOOL "")
 
@@ -18,5 +22,5 @@ set(BUILD_TESTS OFF CACHE BOOL "")
 
 # Sunshine asks modified versions to name their own publisher and support page.
 set(SUNSHINE_PUBLISHER_NAME "Helios & Selene" CACHE STRING "")
-set(SUNSHINE_PUBLISHER_WEBSITE "https://github.com/Keii35100/helios-selene" CACHE STRING "")
-set(SUNSHINE_PUBLISHER_ISSUE_URL "https://github.com/Keii35100/helios-selene/issues" CACHE STRING "")
+set(SUNSHINE_PUBLISHER_WEBSITE "https://github.com/Keii35100/Sunshine" CACHE STRING "")
+set(SUNSHINE_PUBLISHER_ISSUE_URL "https://github.com/Keii35100/Sunshine/issues" CACHE STRING "")

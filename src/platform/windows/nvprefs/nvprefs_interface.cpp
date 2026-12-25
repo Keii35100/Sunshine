@@ -8,11 +8,12 @@
 // local includes
 #include "driver_settings.h"
 #include "nvprefs_interface.h"
+#include "src/product_names.h"
 #include "undo_file.h"
 
 namespace {
 
-  const auto sunshine_program_data_folder = "Sunshine";
+  const auto sunshine_program_data_folder = PRODUCT_DATA_FOLDER;
   const auto nvprefs_undo_file_name = "nvprefs_undo.json";
 
 }  // namespace

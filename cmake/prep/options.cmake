@@ -18,6 +18,7 @@ option(SUNSHINE_CONFIGURE_ONLY "Configure special files only, then exit." OFF)
 
 option(SUNSHINE_ENABLE_TRAY "Enable system tray icon." ON)
 option(SUNSHINE_ENABLE_WEB_UI "Build and serve the web pages. The API stays available either way." ON)
+option(SUNSHINE_HELIOS_CORE "Give the Windows programs the Helios Core names." OFF)
 
 if(WIN32)
     option(SUNSHINE_USE_STATIC_QT
