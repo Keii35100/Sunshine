@@ -1,0 +1,108 @@
+---
+# Builds Helios Core for Windows, and plain Sunshine next to it for comparison.
+name: Helios Core
+permissions: {}
+
+on:
+  push:
+    branches:
+      - light
+      - 'claude/**'
+  workflow_dispatch:
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: helios-core
+            cmake_args: -C helios/options.cmake
+            qt: ''
+          - name: original-sunshine
+            cmake_args: -DBUILD_DOCS=OFF -DBUILD_TESTS=OFF
+            qt: mingw-w64-ucrt-x86_64-qt6-static
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Set up build tools
+        uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884  # v2.32.0
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-cppwinrt
+            mingw-w64-ucrt-x86_64-curl-winssl
+            mingw-w64-ucrt-x86_64-miniupnpc
+            mingw-w64-ucrt-x86_64-MinHook
+            mingw-w64-ucrt-x86_64-nlohmann-json
+            mingw-w64-ucrt-x86_64-onevpl
+            mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-opus
+            mingw-w64-ucrt-x86_64-toolchain
+            ${{ matrix.qt }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: 'lts/*'
+
+      - name: Build
+        shell: msys2 {0}
+        env:
+          BRANCH: ${{ github.ref_name }}
+          # The Sunshine release this branch is based on. Change it with each update.
+          BUILD_VERSION: 2026.914.233613
+          CMAKE_ARGS: ${{ matrix.cmake_args }}
+          COMMIT: ${{ github.sha }}
+          MSYS2_PATH_TYPE: inherit
+        run: |
+          # shellcheck disable=SC2086
+          cmake ${CMAKE_ARGS} -B build -G Ninja -S . \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DSUNSHINE_ASSETS_DIR=assets
+          ninja -C build
+
+      - name: Package
+        shell: msys2 {0}
+        run: |
+          cd build
+          cpack -G ZIP
+          mkdir ../package
+          cmake -E chdir ../package cmake -E tar xf ../build/cpack_artifacts/Sunshine.zip
+
+      - name: Check that it runs
+        shell: pwsh
+        env:
+          VARIANT: ${{ matrix.name }}
+        run: |
+          $exe = Get-ChildItem package -Recurse -Filter sunshine.exe | Select-Object -First 1
+          if ($env:VARIANT -eq 'helios-core') {
+            Copy-Item helios/helios.conf $exe.DirectoryName
+            helios/smoke-test.ps1 -AppDir $exe.DirectoryName -Config helios/helios.conf -Helios
+          } else {
+            helios/smoke-test.ps1 -AppDir $exe.DirectoryName
+          }
+
+      - name: Upload
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: ${{ matrix.name }}
+          path: package/
+          if-no-files-found: error
