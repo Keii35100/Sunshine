@@ -534,7 +534,8 @@ namespace platf {
    * @return True when Virtual HID Driver gamepads are available and selected.
    */
   bool should_use_virtualhid_gamepads(const input_raw_t &raw) {
-    if (!raw.virtualhid.runtime) {
+    // Asking for the license blocks all input for 5 seconds when the driver isn't installed. ViGEmBus doesn't need it.
+    if (!raw.virtualhid.runtime || config::input.gamepad_driver == config::GAMEPAD_DRIVER_VIGEMBUS) {
       return false;
     }
 
