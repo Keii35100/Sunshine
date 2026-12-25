@@ -25,10 +25,8 @@ function Get-Status([string] $url, [string] $login = '') {
 }
 
 $exe = Join-Path $AppDir 'sunshine.exe'
-# A throwaway login, made the way Helios can make one: without any web page.
 $login = 'helios-test:' + [guid]::NewGuid().ToString('N')
 $user, $password = $login -split ':'
-Start-Process $exe -ArgumentList "`"$conf`"", '--creds', $user, $password -WorkingDirectory $AppDir -Wait -NoNewWindow
 
 $process = Start-Process $exe -ArgumentList "`"$conf`"", "`"log_path=$log`"" -WorkingDirectory $AppDir `
     -RedirectStandardOutput $out -RedirectStandardError (Join-Path $work 'err.txt') -PassThru
@@ -40,15 +38,29 @@ try {
     }
     Check 'Moonlight clients can find it (serverinfo answers)' ($info -match '<hostname>')
 
-    $api = 0
+    # The first login is made the way Helios makes it: the API redirects while there is none.
+    $first = $null
     foreach ($attempt in 1..10) {
-        try { $api = Get-Status 'https://127.0.0.1:47990/api/config' $login } catch { $api = 0 }
-        if ($api) { break }
+        try {
+            $first = Invoke-WebRequest 'https://127.0.0.1:47990/api/config' -SkipCertificateCheck -SkipHttpErrorCheck `
+                -MaximumRedirection 0 -TimeoutSec 10 -ErrorAction SilentlyContinue
+        } catch { $first = $null }
+        if ($first) { break }
         Start-Sleep 2
     }
+    Check "No login yet: the API redirects to /welcome (status $($first.StatusCode))" `
+        ($first.StatusCode -eq 307 -and "$($first.Headers.Location)" -match '/welcome$')
+    $body = @{ newUsername = $user; newPassword = $password; confirmNewPassword = $password } | ConvertTo-Json
+    $made = Invoke-WebRequest 'https://127.0.0.1:47990/api/password' -Method Post -Body $body -ContentType 'application/json' `
+        -SkipCertificateCheck -SkipHttpErrorCheck -TimeoutSec 10
+    Check "First login can be made through the API (status $($made.StatusCode))" ($made.StatusCode -eq 200)
+
+    $api = Get-Status 'https://127.0.0.1:47990/api/config' $login
     Check "Settings API works from this PC (status $api)" ($api -eq 200)
     $pin = Get-Status 'https://127.0.0.1:47990/api/pin' $login
     Check "Pairing API works from this PC (status $pin)" ($pin -eq 200)
+    $clients = Get-Status 'https://127.0.0.1:47990/api/clients/list' $login
+    Check "Paired devices can be listed (status $clients)" ($clients -eq 200)
     $anonymous = Get-Status 'https://127.0.0.1:47990/api/config'
     Check "The API asks for a login (status $anonymous)" ($anonymous -eq 401)
     $page = Get-Status 'https://127.0.0.1:47990/' $login
@@ -71,6 +83,7 @@ try {
 
     Start-Sleep 5
     $process.Refresh()
+    foreach ($file in 'tools\sunshinesvc.exe') { Check "Has $file" (Test-Path (Join-Path $AppDir $file)) }
     Check 'Still running' (-not $process.HasExited)
     if (-not $process.HasExited) {
         Write-Host ("Idle memory: {0:N1} MB" -f ($process.PrivateMemorySize64 / 1MB))
@@ -80,7 +93,10 @@ try {
     Write-Host ("Whole folder: {0:N1} MB" -f ($total / 1MB))
 }
 finally {
-    if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+    if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
+    # Helios falls back to this when it doesn't know the login.
+    $creds = Start-Process $exe -ArgumentList "`"$conf`"", '--creds', $user, $password -WorkingDirectory $AppDir -PassThru -NoNewWindow
+    Check 'sunshine.exe --creds works' ($creds.WaitForExit(30000) -and $creds.ExitCode -eq 0)
     Write-Host '--- log ---'
     Get-Content $log, $out -ErrorAction SilentlyContinue | Select-Object -First 200
 }
