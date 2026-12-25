@@ -2,8 +2,10 @@
 
 It pairs a pretend device, then starts, watches and stops the stream several times.
 A run passes only if the received video decodes without a fault and shows what is on the screen right now.
+Mouse and keys must also keep working while a controller connects. With the word "slow-controller" at the end, a delay
+there is only written down, not judged: that is for engines from before the fix.
 For Windows test machines only: it moves the mouse and starts the engine with an empty login.
-Usage: python run.py <folder with the engine> <settings file> <stream-client.exe> <folder for the results> [runs] [seconds]
+Usage: python run.py <folder with the engine> <settings file> <stream-client.exe> <folder for the results> [slow-controller]
 """
 import ctypes
 import json
@@ -39,7 +41,8 @@ class Watcher(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.xinput = ctypes.windll.LoadLibrary("xinput1_4.dll")
-        self.cursor, self.key_down, self.key_up_again = [], False, False
+        self.cursor, self.cursor_times = [], []
+        self.keys_down, self.keys_up_again = set(), set()
         self.xbox, self.playstation = [], []  # Every state the two controllers were in.
         self.seen_at = {}
         self.stop = threading.Event()
@@ -51,11 +54,13 @@ class Watcher(threading.Thread):
         while not self.stop.wait(0.002):
             if user32.GetCursorPos(point) and (not self.cursor or self.cursor[-1] != tuple(point)):
                 self.cursor.append(tuple(point))
-            down = bool(user32.GetAsyncKeyState(0x87) & 0x8000)
-            self.key_up_again |= self.key_down and not down
-            self.key_down |= down
-            if down:
-                self.note("key pressed")
+                self.cursor_times.append(time.time())
+            for key, name in {0x87: "key", 0x86: "key while a controller connects"}.items():
+                if user32.GetAsyncKeyState(key) & 0x8000:
+                    self.keys_down.add(key)
+                    self.note(name)
+                elif key in self.keys_down:
+                    self.keys_up_again.add(key)
             for index in range(4):
                 if self.xinput.XInputGetState(index, ctypes.byref(pad)) == 0:
                     self.xbox.append((bool(pad.buttons & 0x1000), pad.right_trigger, pad.left_x, pad.left_y))
@@ -85,6 +90,16 @@ class Watcher(threading.Thread):
         """Milliseconds between sending an event and seeing it in Windows. The look every few ms limits how exact this is."""
         return {what: round((self.seen_at[what] - sent) * 1000, 1) for what, sent in sent_at.items() if sent and what in self.seen_at}
 
+    def mouse_delays(self, sweep, screen):
+        """The same for each step of the mouse while a controller connects. None for a step that was never reached."""
+        scale = min(WIDTH / screen[0], HEIGHT / screen[1])
+        delays = []
+        for x, sent in sweep:
+            wanted = (x - (WIDTH - screen[0] * scale) / 2) / scale
+            seen = next((t for t, (column, _) in zip(self.cursor_times, self.cursor) if t >= sweep[0][1] - 0.02 and wanted - 3 <= column < screen[0] * 0.45), None)
+            delays.append(None if seen is None else max(0, round((seen - sent) * 1000, 1)))
+        return delays
+
     def result(self, screen):
         self.stop.set()
         self.join()
@@ -101,7 +116,7 @@ class Watcher(threading.Thread):
         return {
             "mouse goes to a place": reached is not None,
             "mouse moves by a distance": reached is not None and any(x > middle[0] + 20 and y > middle[1] + 10 for x, y in self.cursor[reached:]),
-            "key is pressed and released": self.key_down and self.key_up_again,
+            "both keys are pressed and released": {0x86, 0x87} <= self.keys_up_again,
             "PlayStation controller's button, trigger and stick arrive": used(self.playstation),
         }, used(self.xbox)
 
@@ -154,13 +169,14 @@ def make_tone(path):
         file.writeframes(b"".join(struct.pack("<hh", *[int(8000 * math.sin(i * 2 * math.pi * 440 / 48000))] * 2) for i in range(48000)))
 
 
-def stream_once(engine, device, app, client, seconds, screen, has_sound, name, out):
+def stream(engine, device, app, client, seconds, screen, name, out):
+    """One stream, with everything that was measured. Judges nothing. Returns None and a reason if there was no stream."""
     user32.SetCursorPos(5, 5)
     before = len(engine.log_lines())
     info = device.ask("/serverinfo")
     answer = device.launch(app, corever=1)
     if not base.allowed(answer):
-        return {"passed": False, "faults": [f"The launch was refused: {base.says(answer)}"]}
+        return None, f"The launch was refused: {base.says(answer)}"
     raw = base.work / "pictures.yuv"
     raw.unlink(missing_ok=True)
     watcher = Watcher()
@@ -169,26 +185,33 @@ def stream_once(engine, device, app, client, seconds, screen, has_sound, name, o
                answer.findtext("sessionUrl0"), device.rikey, "1", str(seconds), str(raw)]
     with open(out / f"{name}-client.log", "w") as log:
         running = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=log, text=True)
-        time.sleep(20)  # By now the engine has created both controllers.
+        time.sleep(22)  # By now the engine has created both controllers.
         xbox = xbox_device()
         printed, _ = running.communicate(timeout=seconds + 90)
     given_input, xbox_used = watcher.result(screen)
     device.ask("/cancel")
     time.sleep(3)
     if running.returncode != 0:
-        return {"passed": False, "faults": [f"The client stopped with code {running.returncode}"]}
+        return None, f"The client stopped with code {running.returncode}"
 
     result = json.loads(printed)
     result["pictures"] = look_at(raw.read_bytes(), screen, out / f"{name}.png")
+    mouse = watcher.mouse_delays(result["input"].pop("mouse_while_connecting"), screen)
     result["input"]["seen_by_windows"] = given_input
     xbox_driver = bool(xbox) and xbox["Status"] == "OK"
     result["input"]["xbox_controller"] = {
         "device": xbox, "buttons": ("arrived" if xbox_used else "did not arrive") if xbox_driver else "NOT TESTED: this Windows has no Xbox controller driver"}
     result["input"]["delay_ms"] = watcher.delays(result["input"].pop("sent_at"))
+    result["input"]["delay_ms"]["mouse while a controller connects"] = mouse
     log = engine.log_lines()[before:]
     result["engine_log"] = {"failed_sends": sum("WSASendMsg" in line for line in log),
                             "errors": [line for line in log if "Error:" in line or "Fatal:" in line][:20],
                             "encoder": next((line for line in log if "Creating encoder" in line), None)}
+    return result, ""
+
+
+def judge(result, seconds, has_sound, slow_controller):
+    given_input, xbox = result["input"]["seen_by_windows"], result["input"]["xbox_controller"]
     connection, video, audio, pictures = result["connection"], result["video"], result["audio"], result["pictures"]
     steps = pictures["half_seconds_between_pictures"]
     checks = {
@@ -203,25 +226,29 @@ def stream_once(engine, device, app, client, seconds, screen, has_sound, name, o
         "The picture is the PC's screen": pictures["checked"] > 0 and pictures["right_colours"] == pictures["checked"],
         "The picture is current": bool(steps) and all(1 <= step <= 4 for step in steps) and abs(sum(steps) - 2 * len(steps)) <= 2,
         "The engine had no failed sends": result["engine_log"]["failed_sends"] == 0,
-        "All input was accepted": result["input"]["events_sent"] == 10 and result["input"]["events_refused"] == 0,
+        "All input was accepted": result["input"]["events_sent"] == 32 and result["input"]["events_refused"] == 0,
         **{f"Input: {what}": ok for what, ok in given_input.items()},
-        "Input: Windows gets an Xbox controller": bool(xbox),
+        "Input: Windows gets an Xbox controller": bool(xbox["device"]),
     }
-    if xbox_driver:
-        checks["Input: Xbox controller's button, trigger and stick arrive"] = xbox_used
+    if not xbox["buttons"].startswith("NOT TESTED"):
+        checks["Input: Xbox controller's button, trigger and stick arrive"] = xbox["buttons"] == "arrived"
+    if not slow_controller:
+        delay = result["input"]["delay_ms"]
+        checks["Input: a controller appears within a second"] = delay.get("controller appears", 9999) < 1000
+        checks["Input: keys work while a controller connects"] = delay.get("key while a controller connects", 9999) < 100
+        checks["Input: the mouse works while a controller connects"] = all(ms is not None and ms < 100 for ms in delay["mouse while a controller connects"])
     if has_sound:
         checks["Sound arrives, decodes and is not silent"] = audio["blocks_decoded"] > 0 and audio["decode_failures"] == 0 and audio["loudest"] > 1000
     audio["status"] = "tested" if has_sound else "NOT TESTED: this machine has no sound device"
     result["checks"] = checks
     result["faults"] = [what for what, ok in checks.items() if not ok]
     result["passed"] = not result["faults"]
-    return result
 
 
-def main(folder, settings, client, out, runs="3", seconds="32"):
+def main(folder, settings, client, out, slow_controller=""):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    client, seconds = str(Path(client).resolve()), int(seconds)
+    client, runs, seconds = str(Path(client).resolve()), 3, 32
     screen = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
     refresh_rate = ctypes.windll.gdi32.GetDeviceCaps(user32.GetDC(None), 116)
     has_sound = ctypes.windll.winmm.waveOutGetNumDevs() > 0
@@ -235,8 +262,12 @@ def main(folder, settings, client, out, runs="3", seconds="32"):
             device = base.Device("Stream-Test")
             device.pair()
             app = engine.desktop(device)
-            for number in range(1, int(runs) + 1):
-                result = stream_once(engine, device, app, client, seconds, screen, has_sound, f"run-{number}", out)
+            for number in range(1, runs + 1):
+                result, reason = stream(engine, device, app, client, seconds, screen, f"run-{number}", out)
+                if result:
+                    judge(result, seconds, has_sound, bool(slow_controller))
+                else:
+                    result = {"passed": False, "faults": [reason]}
                 results.append(result)
                 print(f"--- run {number} ---", json.dumps(result, indent=2), sep="\n", flush=True)
             report = {"engine": engine.version(), "screen": screen, "screen_refresh_rate": refresh_rate, "sound_device": has_sound, "engine_still_running": engine.running(),
@@ -248,8 +279,9 @@ def main(folder, settings, client, out, runs="3", seconds="32"):
     print(json.dumps({name: value for name, value in report.items() if name != "runs"}, indent=2))
     for number, result in enumerate(results, 1):
         print(f"{'PASS' if result['passed'] else 'FAIL'}  run {number}  {'; '.join(result['faults'])}")
-    if report["runs_passed"] != int(runs) or not report["engine_still_running"]:
+    if report["runs_passed"] != runs or not report["engine_still_running"]:
         sys.exit("Not every run passed")
 
 
-main(*sys.argv[1:])
+if __name__ == "__main__":
+    main(*sys.argv[1:])

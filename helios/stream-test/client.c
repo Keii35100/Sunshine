@@ -168,11 +168,18 @@ static void log_line(const char *format, ...) {
   va_end(arguments);
 }
 
-/// When each step of the input is sent, in seconds. The controllers come last and get time,
-/// because the engine can need more than 5 seconds to create each one and handles no other input meanwhile.
-static const double input_seconds[] = {3, 4, 5, 6, 8, 8.5, 22, 22, 25, 25};
+/// When each step of the input is sent, in seconds. An engine can need more than 5 seconds to create a controller
+/// and handle no other input meanwhile, so each controller gets time.
+enum { SWEEP = 20 };
+static const double input_seconds[] = {3, 4, 5, 6, 8, 8.1, 14.5, 16, 23, 23, 26, 26};
 enum { INPUT_STEPS = sizeof(input_seconds) / sizeof(input_seconds[0]) };
 static double sent_at[INPUT_STEPS];
+
+/// Right after the first controller, the mouse goes from left to right in 20 steps, 100 ms apart.
+static double sweep_sent_at[SWEEP];
+static int sweep_x(int step) {
+  return 300 + 10 * step;
+}
 
 /// Sends input that run.py looks for on the PC. Returns how many events the library did not accept.
 /// Controller 0 is a PlayStation one, which any Windows can read. Controller 1 is an Xbox one, as with a Switch,
@@ -191,13 +198,17 @@ static int send_input(int step) {
     case 4:
       return !!LiSendControllerArrivalEvent(0, 1, LI_CTYPE_PS, 0xFFFF, LI_CCAP_ANALOG_TRIGGERS);
     case 5:
-      return !!LiSendControllerArrivalEvent(1, 3, LI_CTYPE_XBOX, 0xFFFF, LI_CCAP_ANALOG_TRIGGERS);
+      return !!LiSendKeyboardEvent((short) 0x8086, KEY_ACTION_DOWN, 0);  // F23, while the controller connects.
     case 6:
+      return !!LiSendKeyboardEvent((short) 0x8086, KEY_ACTION_UP, 0);
     case 7:
-      return !!LiSendMultiControllerEvent((short) (step - 6), 3, A_FLAG, 0, 255, 20000, -20000, 0, 0);
+      return !!LiSendControllerArrivalEvent(1, 3, LI_CTYPE_XBOX, 0xFFFF, LI_CCAP_ANALOG_TRIGGERS);
     case 8:
     case 9:
-      return !!LiSendMultiControllerEvent((short) (step - 8), 3, 0, 0, 0, 0, 0, 0, 0);
+      return !!LiSendMultiControllerEvent((short) (step - 8), 3, A_FLAG, 0, 255, 20000, -20000, 0, 0);
+    case 10:
+    case 11:
+      return !!LiSendMultiControllerEvent((short) (step - 10), 3, 0, 0, 0, 0, 0, 0, 0);
     default:
       return 0;
   }
@@ -262,14 +273,19 @@ int main(int argc, char **argv) {
   int64_t started = av_gettime_relative();
   int result = LiStartConnection(&server, &stream, &listener, &renderer, &speaker, NULL, 0, NULL, 0);
   int64_t connected = av_gettime_relative();
-  int input_step = 0, input_refused = 0;
+  int input_step = 0, sweep_step = 0, input_refused = 0;
   uint32_t rtt = 0, rtt_variance = 0;
   RTP_VIDEO_STATS video_packets = {0};
   RTP_AUDIO_STATS audio_packets = {0};
   double connected_seconds = 0;
   if (result == 0) {
     while (!atomic_load(&terminated) && av_gettime_relative() - connected < seconds * INT64_C(1000000)) {
-      av_usleep(100000);
+      av_usleep(5000);
+      if (sweep_step < SWEEP && av_gettime_relative() - connected > (int64_t) ((8.05 + 0.1 * sweep_step) * 1e6)) {
+        sweep_sent_at[sweep_step] = (double) av_gettime() / 1e6;
+        input_refused += !!LiSendMousePositionEvent((short) sweep_x(sweep_step), HEIGHT / 2, WIDTH, HEIGHT);
+        sweep_step++;
+      }
       if (input_step < INPUT_STEPS && av_gettime_relative() - connected > (int64_t) (input_seconds[input_step] * 1e6)) {
         input_refused += send_input(input_step++);
       }
@@ -303,8 +319,12 @@ int main(int argc, char **argv) {
          "\"decode_failures\": %d, \"seconds\": %.2f, \"loudest\": %d}, ",
          audio_packets.packetCountAudio, audio_packets.packetCountFecRecovered, audio.received, audio.decoded, audio.decode_failures,
          (double) audio.samples / 48000, audio.peak);
-  printf("\"input\": {\"events_sent\": %d, \"events_refused\": %d, \"sent_at\": {\"key pressed\": %.4f, "
-         "\"controller appears\": %.4f, \"controller button\": %.4f}}}\n",
-         input_step, input_refused, sent_at[2], sent_at[4], sent_at[6]);
+  printf("\"input\": {\"events_sent\": %d, \"events_refused\": %d, \"sent_at\": {\"key\": %.4f, \"controller appears\": %.4f, "
+         "\"key while a controller connects\": %.4f, \"controller button\": %.4f}, \"mouse_while_connecting\": [",
+         input_step + sweep_step, input_refused, sent_at[2], sent_at[4], sent_at[5], sent_at[8]);
+  for (int i = 0; i < sweep_step; i++) {
+    printf("%s[%d, %.4f]", i ? ", " : "", sweep_x(i), sweep_sent_at[i]);
+  }
+  printf("]}}\n");
   return 0;
 }
